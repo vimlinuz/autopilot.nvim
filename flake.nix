@@ -50,7 +50,7 @@
         pkgs: _: {
           default = pkgs.rustPlatform.buildRustPackage {
             pname = "autopilot-nvim";
-            version = "0.1.0";
+            version = (builtins.fromTOML (builtins.readFile ./Cargo.toml)).package.version;
             src = pkgs.lib.fileset.toSource {
               root = ./.;
               fileset = pkgs.lib.fileset.unions [

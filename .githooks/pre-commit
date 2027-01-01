@@ -24,9 +24,5 @@ fi
 git checkout-index --all --prefix="$snapshot/"
 nix develop -c bash -ec '
     cd "$1"
-    cargo clippy --locked --all-targets --all-features -- -D warnings
-    luacheck lua tests
-    ruff check tests
-    statix check
-    deadnix --fail .
+    bash scripts/lint.sh
 ' bash "$snapshot"

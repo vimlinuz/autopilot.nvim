@@ -553,6 +553,10 @@ Ollama can reuse a loaded model across sessions. If one editor requests Markdown
 
 ## Development and offline demo
 
+GitHub Actions runs formatting, lint, Rust tests and both integration suites on branch pushes and pull requests. Run `nix develop -c bash scripts/lint.sh` for the same lint checks as CI and the commit hook.
+
+To release, update the package version in `Cargo.toml` and refresh `Cargo.lock` with `nix develop -c cargo check`. Merge both changes into `main`. In **Actions → CI and release → Run workflow**, select `main` and enable the release option. After checks pass, the workflow tags the tested commit (for example, `v0.1.0`) and publishes a GitHub release with generated notes. Existing tags are never moved.
+
 Run `git config --local core.hooksPath .githooks` once per clone to enable the pre-commit hook. It formats and restages changed files with treefmt (`nix fmt`), then runs Clippy, Luacheck, Ruff, Statix and Deadnix on the staged snapshot. If a file has both staged and unstaged edits, the hook stops before formatting.
 
 Use `nix fmt` to format the project. Treefmt runs rustfmt for Rust, StyLua for Lua, Ruff for Python, nixfmt for Nix and Prettier for Markdown. For Rust alone, run `nix develop -c cargo fmt --all`.

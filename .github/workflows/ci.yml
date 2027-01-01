@@ -1,0 +1,58 @@
+name: CI and release
+
+on:
+  pull_request:
+  push:
+    branches: ["**"]
+  workflow_dispatch:
+    inputs:
+      release:
+        description: Tag the Cargo.toml version and publish a GitHub release from main
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+      - name: Check flake and formatting
+        run: nix flake check --no-update-lock-file -L
+      - name: Lint Rust, Lua, Python and Nix
+        run: nix develop -c bash scripts/lint.sh
+      - name: Run Rust tests
+        run: nix develop -c cargo test --locked --all-targets
+      - name: Test providers with the debug binary
+        run: |
+          nix develop -c cargo build --locked
+          nix develop -c python tests/providers.py
+      - name: Test headless Neovim with the Nix package
+        run: |
+          nix build -L
+          nix develop -c python tests/editor.py
+
+  release:
+    if: github.event_name == 'workflow_dispatch' && inputs.release && github.ref == 'refs/heads/main'
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Tag the tested commit and publish release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["version"])')
+          tag="v$version"
+          git tag "$tag" "$GITHUB_SHA"
+          git push origin "refs/tags/$tag"
+          gh release create "$tag" --verify-tag --generate-notes --title "$tag"
