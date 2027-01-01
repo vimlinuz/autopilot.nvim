@@ -54,6 +54,7 @@ local function valid(s)
 		and eligible()
 		and api.nvim_get_current_win() == s.win
 		and api.nvim_get_current_buf() == s.buf
+		and api.nvim_buf_get_name(s.buf) == s.path
 		and vim.bo[s.buf].filetype == s.filetype
 		and api.nvim_buf_get_changedtick(s.buf) == s.tick
 		and vim.deep_equal(api.nvim_win_get_cursor(0), s.pos)
@@ -126,8 +127,67 @@ local function start()
 	return true
 end
 
+local sensitive_patterns = {
+	".env",
+	".env.*",
+	"*.pem",
+	"*.key",
+	"*.p12",
+	"*.pfx",
+	"id_rsa",
+	"id_ed25519",
+	"credentials.json",
+	"secrets.json",
+	"secrets.yaml",
+	"secrets.yml",
+	".netrc",
+	".npmrc",
+	".git-credentials",
+	"*.tfvars",
+}
+
+local function sensitive(path)
+	local name = vim.fs.basename(path)
+	for _, pattern in ipairs(opts.sensitive_globs) do
+		if pattern:match_str(name) or pattern:match_str(path) then
+			return true
+		end
+	end
+	return false
+end
+
+local function file_policy(path)
+	if path == "" or opts.allow_sensitive_files == true then
+		return true
+	end
+	local target = vim.uv.fs_realpath(path)
+	if target and target ~= path and sensitive(target) then
+		return false
+	end
+	local allowed = not sensitive(path)
+	if not opts.allow_sensitive_files then
+		return allowed
+	end
+	local root = vim.fs.root(path, ".git") or vim.fn.getcwd()
+	local name = vim.fs.basename(path)
+	for _, entry in ipairs(opts.allow_sensitive_files or {}) do
+		local exact = type(entry) == "string" and entry or entry.path
+		if exact == name or exact == path or (exact:find("/", 1, true) and root .. "/" .. exact == path) then
+			if type(entry) == "table" then
+				return true, { provider = "ollama", model = entry.ollama_model }
+			end
+			allowed = true
+		end
+	end
+	return allowed
+end
+
 local function request(s)
 	if not valid(s) then
+		return
+	end
+	local allowed, pinned = file_policy(s.path)
+	if not allowed then
 		return
 	end
 	local row, col = unpack(s.pos)
@@ -138,7 +198,7 @@ local function request(s)
 	end
 	local before = table.concat(api.nvim_buf_get_text(s.buf, first, 0, row - 1, col, {}), "\n")
 	local after = table.concat(api.nvim_buf_get_text(s.buf, row - 1, col, last - 1, -1, {}), "\n")
-	local override = opts.models_by_filetype[s.filetype]
+	local override = pinned or opts.models_by_filetype[s.filetype]
 	-- A provider override owns its credentials and endpoint.
 	local route = type(override) == "table" and override or opts
 	local provider = route.provider
@@ -186,6 +246,7 @@ local function snapshot()
 		id = serial,
 		buf = api.nvim_get_current_buf(),
 		filetype = vim.bo.filetype,
+		path = api.nvim_buf_get_name(0),
 		win = api.nvim_get_current_win(),
 		pos = api.nvim_win_get_cursor(0),
 		tick = api.nvim_buf_get_changedtick(0),
@@ -256,9 +317,30 @@ function M.setup(config)
 		binary = "autopilot-nvim",
 		debounce_ms = 350,
 		models_by_filetype = {},
+		allow_sensitive_files = false,
+		extra_sensitive_patterns = {},
 		exclude = { "gitcommit", "gitrebase", "dotenv" },
 		mappings = { accept = "<M-a>", word = "<M-w>", line = "<M-l>", dismiss = "<M-e>" },
 	}, config or {})
+	opts.sensitive_globs = {}
+	for _, glob in ipairs(vim.list_extend(vim.deepcopy(sensitive_patterns), opts.extra_sensitive_patterns)) do
+		local pattern = (glob:find("/", 1, true) and glob:sub(1, 1) ~= "/") and "**/" .. glob or glob
+		table.insert(opts.sensitive_globs, vim.regex([[\c]] .. vim.fn.glob2regpat(pattern)))
+	end
+	if type(opts.allow_sensitive_files) ~= "boolean" then
+		assert(vim.islist(opts.allow_sensitive_files), "allow_sensitive_files must be a boolean or list")
+		for _, entry in ipairs(opts.allow_sensitive_files) do
+			if type(entry) ~= "string" then
+				assert(
+					type(entry) == "table"
+						and type(entry.path) == "string"
+						and type(entry.ollama_model) == "string"
+						and entry.ollama_model:find("%S"),
+					"Expected a filename or { path, ollama_model }"
+				)
+			end
+		end
+	end
 	for ft, override in pairs(opts.models_by_filetype) do
 		if type(override) ~= "string" then
 			local message = "Invalid models_by_filetype entry for " .. tostring(ft)
@@ -279,7 +361,7 @@ function M.setup(config)
 	local function on(events, fn)
 		api.nvim_create_autocmd(events, { group = group, callback = fn })
 	end
-	on({ "FileType", "InsertEnter", "TextChangedI", "CursorMovedI", "CompleteDone" }, schedule)
+	on({ "FileType", "InsertEnter", "TextChangedI", "CursorMovedI", "CompleteDone", "BufFilePost" }, schedule)
 	on({ "InsertLeave", "BufLeave", "WinLeave", "CompleteChanged", "TextChangedP" }, M.dismiss)
 	on("VimLeavePre", M.stop)
 	for action, lhs in pairs(opts.mappings) do

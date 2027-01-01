@@ -9,6 +9,11 @@ local config = {
 		return "synthetic"
 	end,
 	model = "demo",
+	extra_sensitive_patterns = { "private/**" },
+	allow_sensitive_files = {
+		".env.example",
+		{ path = "config/credentials.json", ollama_model = "private-model" },
+	},
 	models_by_filetype = {
 		markdown = "writer",
 		python = { provider = "openai", model = "cloud" },
@@ -101,11 +106,52 @@ local function switch_filetype(i)
 		return
 	end
 	api.nvim_set_option_value("filetype", ft, { buf = 0 })
-	if i == 1 then
-		keys("iexcluded")
-	end
 	later(120, function()
 		switch_filetype(i + 1)
 	end)
 end
-switch_filetype(1)
+local cases = {
+	{ "default.pem", nil, nil, "default" },
+	{ "optin.pem", "cloud", nil, "all" },
+	{ ".env" },
+	{ ".env.production" },
+	{ "private/subdir/data.lua" },
+	{ "server.KEY" },
+	{ "other/credentials.json" },
+	{ "config/credentials.json", "private-model" },
+	{ ".env.example", "cloud" },
+	{ ".env.example", nil, "dotenv" },
+	{ "blocked.pem" },
+}
+local function check_file(i)
+	local case = cases[i]
+	if not case then
+		api.nvim_buf_set_name(0, "example.lua")
+		switch_filetype(1)
+		return
+	end
+	if i <= 3 then
+		local settings = vim.deepcopy(config)
+		if case[4] == "default" then
+			settings.allow_sensitive_files = nil
+		elseif case[4] == "all" then
+			settings.allow_sensitive_files = true
+		end
+		ap.setup(settings)
+	end
+	api.nvim_buf_set_name(0, case[1])
+	api.nvim_set_option_value("filetype", case[3] or "python", { buf = 0 })
+	keys(i == 1 and "ix" or "x")
+	later(120, function()
+		if case[2] then
+			local payload = table.remove(requests)
+			assert(payload and payload.model == case[2], case[1])
+			if case[2] == "private-model" then
+				assert(payload.provider == "ollama" and not payload.key and not payload.endpoint)
+			end
+		end
+		assert(#requests == 0, case[1] .. vim.inspect(requests))
+		check_file(i + 1)
+	end)
+end
+check_file(1)

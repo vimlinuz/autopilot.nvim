@@ -127,6 +127,39 @@ require("autopilot").setup({
 })
 ```
 
+## Sensitive files
+
+Autopilot checks the buffer path before collecting completion text. By default, `allow_sensitive_files = false` blocks these names and globs for every provider, including Ollama.
+
+```text
+.env  .env.*  *.pem  *.key  *.p12  *.pfx  id_rsa  id_ed25519
+credentials.json  secrets.json  secrets.yaml  secrets.yml
+.netrc  .npmrc  .git-credentials  *.tfvars
+```
+
+### Allow one sensitive file with a local model
+
+This example uses OpenAI for ordinary files. Only the project's `config/credentials.json` gets a local exception. Other files named `credentials.json` stay blocked.
+
+```lua
+require("autopilot").setup({
+  provider = "openai",
+  model = "gpt-4.1-mini",
+  extra_sensitive_patterns = { "private/**", "*.secret" },
+  allow_sensitive_files = {
+    { path = "config/credentials.json", ollama_model = "qwen2.5-coder:7b" },
+  },
+})
+```
+
+- An `ollama_model` entry overrides filetype and default providers. If Ollama fails, there is no cloud fallback.
+- A string exception such as `allow_sensitive_files = { ".env.example" }` uses normal provider selection, **which can send text to the cloud**. A local model entry takes priority over a matching string.
+- Exceptions are exact and case-sensitive. A bare filename matches in every directory. Paths containing `/` are relative to the nearest Git root, or Neovim's working directory outside Git. Use an absolute path to limit an exception to one checkout. Wildcards only work in blocking patterns.
+- Blocking patterns ignore case. A relative pattern such as `private/**` matches at any directory depth. A symlink to a blocked target stays blocked even with a list exception.
+- `allow_sensitive_files = true` turns off all filename checks. Filetype exclusions and `vim.b.autopilot_disable` still take precedence, including the default `dotenv` exclusion.
+
+These rules check paths only. They cannot identify secrets in unnamed buffers or ordinary source files.
+
 ## Privacy and limits
 
 - Entering Insert mode, moving or typing can send unsaved text around the cursor to the selected provider. This may include secrets and incur charges. Review the provider's retention policy. Set `vim.b.autopilot_disable = true` before entering sensitive buffers. Filetype exclusions depend on correct detection. Special, read-only and unmodifiable buffers are skipped.
