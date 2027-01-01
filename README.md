@@ -48,7 +48,7 @@ require("autopilot").setup({
 })
 ```
 
-Autopilot chooses the model for each request. In this example, Python and other unlisted filetypes use `qwen2.5-coder:7b`. Markdown buffers always ask for a short continuation in the surrounding style. Other filetypes keep the code completion prompt. The provider stays the same.
+Autopilot chooses the model for each request. In this example, Python and other unlisted filetypes use `qwen2.5-coder:7b`. Markdown buffers always ask for a short continuation in the surrounding style. For code, Autopilot includes the Neovim filetype in the prompt and removes a surrounding triple-backtick code fence from the reply. Markdown replies retain their fences. The provider stays the same.
 
 ## Multiple buffers and Neovim sessions
 
@@ -104,7 +104,7 @@ require("autopilot").setup({
 })
 ```
 
-Set `spinner = true` to show a small animated spinner at the end of the current line while waiting for a completion. It appears after 100 ms to avoid flashing on fast replies and disappears when the request finishes or is cancelled. Set `spinner = false` or omit it to keep it off.
+Set `spinner = true` to show a small animated spinner at the end of the current line while waiting for a completion. It appears after 100 ms to avoid flashing on fast replies and disappears when the request finishes or is cancelled. The spinner uses the `AutopilotSpinner` highlight group (linked to `Special` by default) and blends with `cursorline`. Set `spinner = false` or omit it to keep it off.
 
 Set any mapping to `false` to disable it. Existing mappings visible during setup take precedence. Run `:lua require("autopilot").stop()` to disable the plugin or call setup again to switch providers.
 

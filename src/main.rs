@@ -14,6 +14,7 @@ struct Request {
     body: Value,
     headers: Vec<String>,
     local: bool,
+    markdown: bool,
     pointer: &'static str,
 }
 
@@ -23,10 +24,14 @@ fn prepare(input: &Value) -> Result<Request> {
         .as_str()
         .filter(|s| !s.trim().is_empty())
         .ok_or("Specify a model")?;
-    let instruction = if input["filetype"] == "markdown" {
-        "Continue the Markdown document at <cursor>. Match the surrounding language, style and formatting. Return only a short insertion, including any necessary leading space, without repeating context or adding commentary."
+    let filetype = input["filetype"].as_str().unwrap_or_default();
+    let markdown = filetype == "markdown";
+    let instruction = if markdown {
+        "Continue the Markdown document at <cursor>. Match the surrounding language, style and formatting. Return only a short insertion, including any necessary leading space, without repeating context or adding commentary.".to_owned()
     } else {
-        "Return only the missing code at <cursor>, without Markdown or repeated context."
+        format!(
+            "Return only the missing code at <cursor>. Filetype: {filetype}. Continue directly from the preceding characters. Preserve necessary whitespace. Do not repeat context or include Markdown fences or explanations."
+        )
     };
     let prompt = format!(
         "{instruction}\n{}<cursor>{}",
@@ -101,6 +106,7 @@ fn prepare(input: &Value) -> Result<Request> {
         body,
         headers,
         local,
+        markdown,
         pointer,
     })
 }
@@ -108,6 +114,27 @@ fn prepare(input: &Value) -> Result<Request> {
 // Curl config syntax requires quoting backslashes and double quotes.
 fn quote(value: &str) -> String {
     format!("\"{}\"", value.replace('\\', "\\\\").replace('"', "\\\""))
+}
+
+fn unfence(text: &str) -> &str {
+    let trimmed = text.trim_start();
+    let Some((opening, rest)) = trimmed.split_once('\n') else {
+        return text;
+    };
+    let Some(tag) = opening.strip_prefix("```") else {
+        return text;
+    };
+    if tag.contains('`') || tag.trim().contains(char::is_whitespace) {
+        return text;
+    }
+    if rest.trim_end() == "```" {
+        return "";
+    }
+    let code = rest.trim_end().strip_suffix("\n```").unwrap_or(rest);
+    if code.lines().any(|line| line.trim() == "```") {
+        return text;
+    }
+    code
 }
 
 impl Request {
@@ -187,6 +214,14 @@ impl Request {
             .and_then(Value::as_str)
             .filter(|s| !s.is_empty() && s.len() <= 16384 && !s.contains('\0'))
             .map(|s| s.replace("\r\n", "\n"))
+            .map(|text| {
+                if self.markdown {
+                    text
+                } else {
+                    unfence(&text).to_owned()
+                }
+            })
+            .filter(|text| !text.is_empty())
             .ok_or("Missing or oversized completion")
     }
 }

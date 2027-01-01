@@ -17,7 +17,7 @@ class Handler(BaseHTTPRequestHandler):
         prompt = data["messages"][0]["content"]
         seen.append(prompt)
         models.append(data["model"])
-        text = " first second\nthird"
+        text = "```rust\nfirst second\nthird\n```"
         if "slow" in prompt:
             time.sleep(0.4)
             text = "stale"
@@ -59,8 +59,9 @@ with (
         and models == ["writer", "demo"]
         and seen[0].startswith("Continue the Markdown document")
         and seen[1].startswith("Return only the missing code")
+        and "Filetype: rust" in seen[1]
         and seen[0].endswith("slow<cursor>")
-        and seen[1].endswith("fast<cursor>")
+        and seen[1].endswith("pub fn <cursor>")
     ), seen
     server.shutdown()
 print("editor tests passed")

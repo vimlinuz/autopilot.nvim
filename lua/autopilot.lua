@@ -68,6 +68,7 @@ local frames = { "⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", 
 
 local function start_spinner(s)
 	local frame = 1
+	local at_end = s.pos[2] == #api.nvim_get_current_line()
 	local function tick()
 		if current ~= s or not s.pending then
 			return
@@ -77,10 +78,11 @@ local function start_spinner(s)
 			M.dismiss()
 			return
 		end
-		s.spinner = api.nvim_buf_set_extmark(s.buf, ns, s.pos[1] - 1, 0, {
+		s.spinner = api.nvim_buf_set_extmark(s.buf, ns, s.pos[1] - 1, s.pos[2], {
 			id = s.spinner,
-			virt_text = { { frames[frame], "Comment" } },
-			virt_text_pos = "eol",
+			virt_text = { { frames[frame], "AutopilotSpinner" } },
+			virt_text_pos = at_end and "inline" or "eol",
+			hl_mode = "combine",
 		})
 		frame = frame % #frames + 1
 		timer = vim.defer_fn(tick, 100)
@@ -418,6 +420,11 @@ function M.setup(config)
 	local function on(events, fn)
 		api.nvim_create_autocmd(events, { group = group, callback = fn })
 	end
+	local function highlight()
+		api.nvim_set_hl(0, "AutopilotSpinner", { default = true, link = "Special" })
+	end
+	highlight()
+	on("ColorScheme", highlight)
 	on({ "FileType", "InsertEnter", "TextChangedI", "CursorMovedI", "CompleteDone", "BufFilePost" }, schedule)
 	on({ "InsertLeave", "BufLeave", "WinLeave", "CompleteChanged", "TextChangedP" }, M.dismiss)
 	on("VimLeavePre", M.stop)

@@ -31,6 +31,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Location", "/leak")
         self.end_headers()
         message = {"content": "hello"}
+        if model == "fenced":
+            message["content"] = "```rust\r\n    fn demo() {}\r\n```\r\n"
         part = {"text": "hello"}
         if self.path.endswith("/api/chat"):
             result = {"message": message}
@@ -77,13 +79,14 @@ os.execv('{shutil.which("curl")}', ['curl',*args])
     )
     seq = 0
 
-    def send(provider, model="demo", key="synthetic"):
+    def send(provider, model="demo", key="synthetic", filetype="rust"):
         nonlocal seq
         seq += 1
         print(
             json.dumps(
                 {
                     "id": seq,
+                    "filetype": filetype,
                     "provider": provider,
                     "model": model,
                     "key": key,
@@ -140,6 +143,10 @@ os.execv('{shutil.which("curl")}', ['curl',*args])
         if provider != "ollama":
             send(provider, key="")
             assert "key" in read()["error"]
+    send("ollama", "fenced")
+    assert read()["text"] == "    fn demo() {}"
+    send("ollama", "fenced", filetype="markdown")
+    assert read()["text"] == "```rust\n    fn demo() {}\n```\n"
     send("ollama", "slow")
     assert started.wait(2)
     print(json.dumps({"cancel": seq}), file=proc.stdin, flush=True)
@@ -159,7 +166,7 @@ os.execv('{shutil.which("curl")}', ['curl',*args])
     send("openai", "slow")
     print(json.dumps({"cancel": seq - 1}), file=proc.stdin, flush=True)
     assert read()["text"] == "hello"
-    assert len(requests) == 13
+    assert len(requests) == 15
     proc.stdin.close()
     assert proc.wait(timeout=3) == 0
 
