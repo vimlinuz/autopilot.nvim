@@ -2,6 +2,7 @@ local M = {}
 local context = require("autopilot.context")
 local api = vim.api
 local ns = api.nvim_create_namespace("autopilot")
+local accept_ns = api.nvim_create_namespace("autopilot.accept")
 local opts, job, current, timer, last_error
 local serial = 0
 local next_request_ms = 0
@@ -38,6 +39,7 @@ function M.dismiss()
 		end
 		if api.nvim_buf_is_valid(current.buf) then
 			api.nvim_buf_clear_namespace(current.buf, ns, 0, -1)
+			api.nvim_buf_clear_namespace(current.buf, accept_ns, 0, -1)
 		end
 		current = nil
 	end
@@ -407,6 +409,58 @@ local function schedule()
 	end, waiting and opts.debounce_ms or delay)
 end
 
+-- Mask only the inserted bytes, uncovering the editor's own syntax colors.
+local function sweep(s, row, col, lines)
+	local animation = opts.accept_animation
+	if not animation.enabled then
+		return
+	end
+	local spans = {}
+	for i, line in ipairs(lines) do
+		if line ~= "" then
+			table.insert(
+				spans,
+				{ row = row + i - 2, col = i == 1 and col or 0, text = line, count = vim.fn.strchars(line, 1) }
+			)
+		end
+	end
+	if #spans == 0 then
+		return
+	end
+	local started_at = vim.uv.hrtime()
+	local interval = math.ceil(1000 / animation.fps)
+	local function tick()
+		if current ~= s then
+			return
+		end
+		timer = nil
+		if not valid(s) then
+			M.dismiss()
+			return
+		end
+		local elapsed = (vim.uv.hrtime() - started_at) / 1e6
+		if elapsed >= animation.duration then
+			api.nvim_buf_clear_namespace(s.buf, accept_ns, 0, -1)
+			return
+		end
+		for _, span in ipairs(spans) do
+			local n = math.floor(span.count * elapsed / animation.duration)
+			if n ~= span.visible then
+				span.visible = n
+				local offset = #vim.fn.strcharpart(span.text, 0, n, 1)
+				span.id = api.nvim_buf_set_extmark(s.buf, accept_ns, span.row, span.col + offset, {
+					id = span.id,
+					end_col = span.col + #span.text,
+					hl_group = "Comment",
+					priority = 200,
+				})
+			end
+		end
+		timer = vim.defer_fn(tick, math.min(interval, math.ceil(animation.duration - elapsed)))
+	end
+	tick()
+end
+
 function M.accept(kind)
 	local s = current
 	if not valid(s) or not s.text then
@@ -426,6 +480,7 @@ function M.accept(kind)
 	api.nvim_buf_set_text(s.buf, row - 1, col, row - 1, col, lines)
 	api.nvim_win_set_cursor(0, { row + #lines - 1, (#lines == 1 and col or 0) + #lines[#lines] })
 	local next_state = snapshot()
+	sweep(next_state, row, col, lines)
 	if rest ~= "" then
 		show(next_state, rest)
 	end
@@ -472,6 +527,7 @@ function M.setup(config)
 		provider = "ollama",
 		binary = "autopilot-nvim",
 		stream = true,
+		accept_animation = { enabled = true, duration = 160, fps = 60 },
 		stream_animation = { enabled = true, duration = 80, fps = 30 },
 		debounce_ms = 350,
 		throttle_ms = 1000,
@@ -485,17 +541,16 @@ function M.setup(config)
 		mappings = { accept = "<M-a>", word = "<M-w>", line = "<M-l>", dismiss = "<M-e>" },
 	}, config or {})
 	opts.spinner = require("autopilot.spinner")(opts.spinner)
-	local animation = opts.stream_animation
-	assert(
-		type(animation) == "table" and type(animation.enabled) == "boolean",
-		"Expected stream_animation.enabled boolean"
-	)
-	for _, key in ipairs({ "duration", "fps" }) do
-		local n = animation[key]
+	for _, name in ipairs({ "stream_animation", "accept_animation" }) do
+		local animation = opts[name]
 		assert(
-			type(n) == "number" and n > 0 and n % 1 == 0,
-			"stream_animation." .. key .. " must be a positive integer"
+			type(animation) == "table" and type(animation.enabled) == "boolean",
+			"Expected " .. name .. ".enabled boolean"
 		)
+		for _, key in ipairs({ "duration", "fps" }) do
+			local n = animation[key]
+			assert(type(n) == "number" and n > 0 and n % 1 == 0, name .. "." .. key .. " must be a positive integer")
+		end
 	end
 	local throttle = opts.throttle_ms
 	assert(

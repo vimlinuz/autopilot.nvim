@@ -85,6 +85,7 @@ Call `setup()` once with the settings you need. Each full example below is an al
 | `debounce_ms`              | `350`                                               | Wait after typing or moving before requesting a completion                                      |
 | `throttle_ms`              | `1000`                                              | [Minimum time between completion requests](#debounce-and-throttle)                              |
 | `stream_animation`         | `{ enabled = true, duration = 80, fps = 30 }`        | [Smooth text reveal](#streaming-completions)                                                    |
+| `accept_animation`         | `{ enabled = true, duration = 160, fps = 60 }`       | Reveal syntax colors after acceptance                                                         |
 | `spinner`                  | `true`                                              | [Animate pending requests](#spinner)                                                            |
 | `mappings`                 | [Default shortcuts](#keymaps)                       | Customize Insert mode keys                                                                      |
 | `exclude`                  | `gitcommit`, `gitrebase`, `dotenv`                  | Skip these filetypes                                                                            |
@@ -113,6 +114,8 @@ require("autopilot").setup({
 ```
 
 Accepting stops generation and uses the latest received text, including characters still being revealed. Word and line acceptance leave the rest available. Typing, moving or dismissing cancels the request. If the request times out, you can still accept usable text already received.
+
+Autopilot inserts accepted text immediately. Each accepted line transitions from ghost text to your syntax colors from left to right over 160 ms at a target of 60 fps. Typing or moving the cursor ends the effect. Set `accept_animation = { enabled = false }` to disable it independently of streaming.
 
 Streaming defaults to `true` for every provider, including custom endpoints. Set `stream = false` to wait for complete responses. Filetype overrides inherit this setting unless they specify their own value.
 
