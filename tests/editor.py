@@ -25,6 +25,11 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(200)
         self.end_headers()
         try:
+            if "cycle" in prompt:
+                choice = "one" if seen.count(prompt) == 1 else "two"
+                event = json.dumps({"choices": [{"delta": {"content": choice}}]})
+                self.wfile.write(f"data: {event}\n\ndata: [DONE]\n\n".encode())
+                return
             for chunk in (text[:12], text[12:], "stale"):
                 event = json.dumps({"choices": [{"delta": {"content": chunk}}]})
                 self.wfile.write(f"data: {event}\n\n".encode())
@@ -54,11 +59,13 @@ with (
             "MOCK": f"http://127.0.0.1:{server.server_port}/chat",
         },
         check=True,
-        timeout=10,
+        timeout=15,
     )
     assert (
-        len(seen) == 2
-        and models == ["writer", "demo"]
+        len(seen) == 4
+        and seen[2] == seen[3]
+        and "cycle" in seen[2]
+        and models == ["writer", "demo", "demo", "demo"]
         and seen[0].startswith("Continue the Markdown document")
         and seen[1].startswith("Return only the missing code")
         and "Filetype: rust" in seen[1]

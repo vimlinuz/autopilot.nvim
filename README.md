@@ -66,6 +66,8 @@ Prefer an API? Skip Ollama and [configure a provider](#choose-a-provider).
 | Alt-w       | `word`    | Accept through the next word            |
 | Alt-l       | `line`    | Accept through the next newline         |
 | Alt-e       | `dismiss` | Dismiss the suggestion                  |
+| Alt-]       | `next`    | Next suggestion when cycling is enabled |
+| Alt-[       | `prev`    | Previous cached suggestion              |
 | Esc         | —         | Leave Insert mode and clear the preview |
 
 To change a shortcut or disable one, add `mappings = { accept = "<C-y>", word = false }` inside your existing `setup()` table. Existing mappings visible during setup take precedence.
@@ -84,6 +86,7 @@ Call `setup()` once with the settings you need. Each full example below is an al
 | `fim`                      | `{ language_hint = false, indentation_hint = false }`          | [Add language and indentation hints to FIM requests](#fim-hints)                                |
 | `stream`                   | `true`                                                         | [Show suggestions as they arrive](#streaming-completions)                                       |
 | `options` | Provider and mode defaults | [Generation parameters by provider and filetype](docs/generation.md) |
+| `n_completions`            | `1`                                                            | [Maximum cached suggestions at the cursor](#multiple-suggestions) |
 | `context_window`           | `4096`                                                         | [Characters around the cursor](#context-window)                                                 |
 | `context_ratio`            | `0.75`                                                         | Share reserved for text before the cursor                                                       |
 | `debounce_ms`              | `350`                                                          | Wait after typing or moving before requesting a completion                                      |
@@ -100,6 +103,23 @@ Call `setup()` once with the settings you need. Each full example below is an al
 | `binary`                   | `"autopilot-nvim"`                                             | Engine executable name or absolute path                                                         |
 
 To disable completion in the current buffer, run `:lua vim.b.autopilot_disable = true`. Set it to `false` to resume. To stop the plugin across buffers, run `:lua require("autopilot").stop()`. Call `setup()` again to restart it.
+
+### Multiple suggestions
+
+Autopilot requests one suggestion by default and leaves both cycling keys unbound. To enable up to three suggestions, add these fields to your setup table. The mappings shown are the defaults when cycling is enabled.
+
+```lua
+n_completions = 3,
+mappings = { next = "<M-]>", prev = "<M-[>" },
+```
+
+The counter beside the first line of ghost text shows the current position and configured limit. For example, `2/3` means you’re viewing the second suggestion and can request a third. The counter uses the `AutopilotIndicator` highlight group (linked to `NonText`) and disappears on acceptance.
+
+Once a suggestion finishes streaming, press **Alt-]** to see the next cached suggestion or request one more. Each new request respects `throttle_ms` and may incur API charges. At the limit, **Alt-]** wraps to the first suggestion. **Alt-[** cycles backward through cached results and cancels a pending alternative.
+
+Typing, moving the cursor, dismissing or accepting clears the alternatives. Word and line acceptance keep the remainder of the selected suggestion.
+
+Ollama uses temperature `0.6` for additional suggestions unless you set `options.temperature`. Models can still repeat themselves. A duplicate or empty response restores the last suggestion without retrying automatically.
 
 ### Streaming completions
 
