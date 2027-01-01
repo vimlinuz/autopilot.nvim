@@ -29,11 +29,11 @@ local function later(ms, fn)
 		end
 	end, ms)
 end
-vim.bo.filetype = "gitcommit"
+api.nvim_set_option_value("filetype", "gitcommit", { buf = 0 })
 keys("iexcluded")
 later(120, function()
 	assert(#marks() == 0)
-	vim.bo.filetype = "lua"
+	api.nvim_set_option_value("filetype", "lua", { buf = 0 })
 	keys("<C-u>slow")
 	later(180, function()
 		keys("<C-u>fast")

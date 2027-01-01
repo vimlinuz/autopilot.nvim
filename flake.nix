@@ -33,6 +33,10 @@
               rustc
               rustfmt
               clippy
+              lua51Packages.luacheck
+              statix
+              deadnix
+              ruff
               curl
               python3
               neovim

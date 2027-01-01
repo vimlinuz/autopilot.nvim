@@ -77,7 +77,7 @@ require("autopilot").setup({
 ## Privacy and limits
 
 - Entering Insert mode, moving or typing can send unsaved text around the cursor to the selected provider. This may include secrets and incur charges. Review the provider's retention policy. Set `vim.b.autopilot_disable = true` before entering sensitive buffers. Filetype exclusions depend on correct detection. Special, read-only and unmodifiable buffers are skipped.
-- Context spans up to 40 preceding lines, the current line and 20 following lines. Windows over 32 KiB are skipped. Paths and other buffers are omitted. Keys and prompts travel via stdin. Avoid credentials in URLs. The engine ignores curl configuration files, does not follow redirects and reports generic errors without response bodies.
+- Context spans up to 40 preceding lines, the current line and 20 following lines. Windows over 32 KiB are skipped. Paths and other buffers are omitted. Keys, URLs and prompts travel via stdin. Avoid credentials in URLs. The engine ignores curl configuration files, does not follow redirects and reports generic errors without response bodies.
 - Requests time out after 20 seconds. Cancellation stops local work and stale replies are discarded. A server may continue processing a request already received.
 - Non-streaming text only, with one suggestion up to 16 KiB. Chat models can repeat context or return Markdown. Review suggestions before accepting. Multiline previews use virtual lines and may differ from the final layout mid-line.
 
@@ -88,7 +88,11 @@ The flake pins nixpkgs and treefmt-nix. After fetching dependencies, the integra
 ```sh
 nix build
 nix develop -c cargo build --locked
-nix develop -c cargo clippy --locked -- -D warnings
+nix develop -c cargo clippy --all-targets --all-features -- -D warnings
+nix develop -c luacheck lua tests
+nix develop -c ruff check tests
+nix develop -c statix check
+nix develop -c deadnix --fail .
 nix develop -c python tests/providers.py
 nix develop -c python tests/editor.py
 nix fmt

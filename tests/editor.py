@@ -1,5 +1,10 @@
+import json
+import os
+import subprocess
+import tempfile
+import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-import json, threading, subprocess, time, os, tempfile
 
 seen = []
 
@@ -39,11 +44,11 @@ with (
             "-c",
             "luafile tests/editor.lua",
         ],
-        env=dict(
-            HOME=home,
-            PATH=os.environ["PATH"],
-            MOCK=f"http://127.0.0.1:{server.server_port}/chat",
-        ),
+        env={
+            "HOME": home,
+            "PATH": os.environ["PATH"],
+            "MOCK": f"http://127.0.0.1:{server.server_port}/chat",
+        },
         check=True,
         timeout=10,
     )
