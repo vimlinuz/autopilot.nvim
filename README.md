@@ -82,6 +82,7 @@ Call `setup()` once with the settings you need. Each full example below is an al
 | `context_window`           | `4096`                                              | [Characters around the cursor](#context-window)                                                 |
 | `context_ratio`            | `0.75`                                              | Share reserved for text before the cursor                                                       |
 | `debounce_ms`              | `350`                                               | Wait after typing or moving before requesting a completion                                      |
+| `throttle_ms`              | `1000`                                              | [Minimum time between completion requests](#debounce-and-throttle)                               |
 | `spinner`                  | `false`                                             | [Animate pending requests](#spinner)                                                            |
 | `mappings`                 | [Default shortcuts](#keymaps)                       | Customize Insert mode keys                                                                      |
 | `exclude`                  | `gitcommit`, `gitrebase`, `dotenv`                  | Skip these filetypes                                                                            |
@@ -92,6 +93,22 @@ Call `setup()` once with the settings you need. Each full example below is an al
 | `binary`                   | `"autopilot-nvim"`                                  | Engine executable name or absolute path                                                         |
 
 To disable completion in the current buffer, run `:lua vim.b.autopilot_disable = true`. Set it to `false` to resume. To stop the plugin across buffers, run `:lua require("autopilot").stop()`. Call `setup()` again to restart it.
+
+### Debounce and throttle
+
+Autopilot uses these defaults even if you omit both settings.
+
+```lua
+require("autopilot").setup({
+  model = "qwen2.5-coder:7b",
+  debounce_ms = 350,
+  throttle_ms = 1000,
+})
+```
+
+By default, Autopilot waits for 350 ms of inactivity before requesting a completion and leaves at least 1000 ms between request starts. These waits overlap.
+
+Autopilot keeps only the latest edit while waiting. Dismissing the suggestion or leaving Insert mode cancels the queued request. All buffers and providers in one Neovim instance share the interval. Separate Neovim instances schedule independently. Set `throttle_ms = 0` to use debounce alone.
 
 ### Spinner
 

@@ -4,6 +4,7 @@ local api = vim.api
 local ns = api.nvim_create_namespace("autopilot")
 local opts, job, current, timer, last_error
 local serial = 0
+local next_request_ms = 0
 local bindings = {}
 local keys = {
 	openai = "OPENAI_API_KEY",
@@ -281,8 +282,12 @@ local function request(s)
 	if not pcall(vim.fn.chansend, job, payload .. "\n") then
 		M.dismiss()
 		warn("cannot contact engine")
-	elseif opts.spinner then
-		start_spinner(s)
+	else
+		vim.uv.update_time()
+		next_request_ms = vim.uv.now() + opts.throttle_ms
+		if opts.spinner then
+			start_spinner(s)
+		end
 	end
 end
 
@@ -309,12 +314,14 @@ local function schedule()
 		return
 	end
 	local s = snapshot()
+	vim.uv.update_time()
+	local delay = math.max(opts.debounce_ms, next_request_ms - vim.uv.now())
 	timer = vim.defer_fn(function()
 		if current == s then
 			timer = nil
 			request(s)
 		end
-	end, opts.debounce_ms)
+	end, delay)
 end
 
 function M.accept(kind)
@@ -342,6 +349,7 @@ end
 
 function M.stop()
 	opts = nil
+	next_request_ms = 0
 	M.dismiss()
 	if job then
 		pcall(vim.fn.chanclose, job, "stdin")
@@ -379,6 +387,7 @@ function M.setup(config)
 		provider = "ollama",
 		binary = "autopilot-nvim",
 		debounce_ms = 350,
+		throttle_ms = 1000,
 		context_window = 4096,
 		context_ratio = 0.75,
 		spinner = false,
@@ -388,6 +397,11 @@ function M.setup(config)
 		exclude = { "gitcommit", "gitrebase", "dotenv" },
 		mappings = { accept = "<M-a>", word = "<M-w>", line = "<M-l>", dismiss = "<M-e>" },
 	}, config or {})
+	local throttle = opts.throttle_ms
+	assert(
+		type(throttle) == "number" and throttle >= 0 and throttle % 1 == 0,
+		"throttle_ms must be a non-negative integer"
+	)
 	opts.sensitive_globs = {}
 	for _, glob in ipairs(vim.list_extend(vim.deepcopy(sensitive_patterns), opts.extra_sensitive_patterns)) do
 		local pattern = (glob:find("/", 1, true) and glob:sub(1, 1) ~= "/") and "**/" .. glob or glob
