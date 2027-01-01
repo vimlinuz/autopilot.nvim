@@ -58,9 +58,34 @@ Each separate Neovim process starts its own engine on the first completion reque
 
 Ollama can reuse a loaded model across sessions. If one editor requests Markdown and the other requests Python, Ollama may keep both models loaded if memory permits. Simultaneous requests can run in parallel or wait in a queue, depending on [Ollama's concurrency settings](https://docs.ollama.com/faq#how-does-ollama-handle-concurrent-requests). Run `ollama ps` to see which models are loaded.
 
+## Choose a provider by filetype
+
+Use a string to change only the model. Use a table with both `provider` and `model` to select a different service.
+
+```lua
+require("autopilot").setup({
+  provider = "ollama",
+  model = "qwen2.5-coder:7b",
+  models_by_filetype = {
+    markdown = "hence-mini",
+    python = { provider = "openai", model = "gpt-4.1-mini" },
+    rust = {
+      provider = "custom",
+      model = "local-model",
+      endpoint = "http://127.0.0.1:8080/v1/chat/completions",
+      api_key = function() return vim.env.RUST_SERVER_KEY end,
+    },
+  },
+})
+```
+
+**Python buffers in this example send surrounding text to OpenAI**, including unsaved edits. Markdown uses the default Ollama provider with `hence-mini`. Rust uses the specified OpenAI-compatible server. Unlisted filetypes use the default provider and model. A failed request never falls back to another provider.
+
+String overrides inherit the default endpoint and key callback. Table overrides use the selected provider's [environment variable](#choose-a-provider) unless you supply an `api_key(provider)` callback in that table. They never inherit the top-level callback or endpoint. Each `custom` table requires its own `endpoint`. Ollama always skips key lookup.
+
 ## Choose a provider
 
-Call setup with one provider and an explicit model supported by your account. For example, with `OPENAI_API_KEY` already in Neovim's environment:
+Set a default provider and an explicit model supported by your account. For example, with `OPENAI_API_KEY` already in Neovim's environment:
 
 ```lua
 require("autopilot").setup({

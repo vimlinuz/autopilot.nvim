@@ -138,17 +138,22 @@ local function request(s)
 	end
 	local before = table.concat(api.nvim_buf_get_text(s.buf, first, 0, row - 1, col, {}), "\n")
 	local after = table.concat(api.nvim_buf_get_text(s.buf, row - 1, col, last - 1, -1, {}), "\n")
+	local override = opts.models_by_filetype[s.filetype]
+	-- A provider override owns its credentials and endpoint.
+	local route = type(override) == "table" and override or opts
+	local provider = route.provider
+	local model = type(override) == "string" and override or route.model
 	local key
-	if opts.provider ~= "ollama" then
-		if opts.api_key then
-			local ok, value = pcall(opts.api_key, opts.provider)
+	if provider ~= "ollama" then
+		if route.api_key then
+			local ok, value = pcall(route.api_key, provider)
 			if not ok or type(value) ~= "string" then
 				warn("key callback failed")
 				return
 			end
 			key = value
-		elseif keys[opts.provider] then
-			key = vim.env[keys[opts.provider]]
+		elseif keys[provider] then
+			key = vim.env[keys[provider]]
 		end
 	end
 	if not valid(s) or not start() then
@@ -156,10 +161,10 @@ local function request(s)
 	end
 	local ok, payload = pcall(vim.json.encode, {
 		id = s.id,
-		provider = opts.provider,
-		model = opts.models_by_filetype[s.filetype] or opts.model,
+		provider = provider,
+		model = model,
 		filetype = s.filetype,
-		endpoint = opts.endpoint,
+		endpoint = provider == "custom" and route.endpoint or nil,
 		key = key,
 		prefix = before,
 		suffix = after,
@@ -254,6 +259,22 @@ function M.setup(config)
 		exclude = { "gitcommit", "gitrebase", "dotenv" },
 		mappings = { accept = "<M-a>", word = "<M-w>", line = "<M-l>", dismiss = "<M-e>" },
 	}, config or {})
+	for ft, override in pairs(opts.models_by_filetype) do
+		if type(override) ~= "string" then
+			local message = "Invalid models_by_filetype entry for " .. tostring(ft)
+			assert(
+				type(override) == "table" and type(override.model) == "string" and override.model:find("%S"),
+				message
+			)
+			assert(override.provider == "ollama" or keys[override.provider], message .. ": unknown provider")
+			if override.provider == "custom" then
+				assert(
+					type(override.endpoint) == "string" and override.endpoint:find("%S"),
+					message .. ": missing endpoint"
+				)
+			end
+		end
+	end
 	local group = api.nvim_create_augroup("AutopilotInline", {})
 	local function on(events, fn)
 		api.nvim_create_autocmd(events, { group = group, callback = fn })

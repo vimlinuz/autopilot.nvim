@@ -9,7 +9,19 @@ local config = {
 		return "synthetic"
 	end,
 	model = "demo",
-	models_by_filetype = { markdown = "writer" },
+	models_by_filetype = {
+		markdown = "writer",
+		python = { provider = "openai", model = "cloud" },
+		rust = { provider = "ollama", model = "local" },
+		nix = {
+			provider = "custom",
+			model = "other",
+			endpoint = vim.env.MOCK .. "/other",
+			api_key = function(provider)
+				return provider .. "-key"
+			end,
+		},
+	},
 	debounce_ms = 30,
 	mappings = { accept = "<F6>", word = "<F7>", line = "<F8>" },
 }
@@ -30,9 +42,29 @@ local function later(ms, fn)
 		end
 	end, ms)
 end
-api.nvim_set_option_value("filetype", "gitcommit", { buf = 0 })
-keys("iexcluded")
-later(120, function()
+-- Inspect synthetic requests before they reach the engine. Never contact a cloud provider.
+local functions = vim.fn
+local send = functions.chansend
+local requests = {}
+vim.fn.setenv("OPENAI_API_KEY", "openai-key")
+rawset(functions, "chansend", function(_, data)
+	local payload = vim.json.decode(data)
+	if not payload.cancel then
+		table.insert(requests, payload)
+	end
+end)
+local function test_editor()
+	rawset(functions, "chansend", send)
+	assert(#requests == 3, vim.inspect(requests))
+	local cloud, local_model, custom = unpack(requests)
+	assert(cloud.provider == "openai" and cloud.model == "cloud" and cloud.key == "openai-key" and not cloud.endpoint)
+	assert(
+		local_model.provider == "ollama"
+			and local_model.model == "local"
+			and not local_model.key
+			and not local_model.endpoint
+	)
+	assert(custom.provider == "custom" and custom.key == "custom-key" and custom.endpoint == vim.env.MOCK .. "/other")
 	assert(#marks() == 0)
 	api.nvim_set_option_value("filetype", "markdown", { buf = 0 })
 	keys("<C-u>slow")
@@ -60,4 +92,20 @@ later(120, function()
 			end)
 		end)
 	end)
-end)
+end
+
+local function switch_filetype(i)
+	local ft = ({ "python", "rust", "nix", "gitcommit" })[i]
+	if not ft then
+		test_editor()
+		return
+	end
+	api.nvim_set_option_value("filetype", ft, { buf = 0 })
+	if i == 1 then
+		keys("iexcluded")
+	end
+	later(120, function()
+		switch_filetype(i + 1)
+	end)
+end
+switch_filetype(1)
