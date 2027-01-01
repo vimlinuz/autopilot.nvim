@@ -32,6 +32,32 @@ Ollama uses [native chat](https://docs.ollama.com/api/chat) at `http://127.0.0.1
 
 Autopilot sends `"think": false` with every Ollama request to keep inline completions fast. No extra Neovim configuration is needed. If a model produces only thinking output and leaves `message.content` empty, Autopilot reports `Missing or oversized completion`. To check how your model responds with thinking disabled, run `ollama run hence-mini --think=false` using your installed model tag.
 
+## Choose a model by filetype
+
+Use `model` as the default and add an entry to `models_by_filetype` for each override. Run `:set filetype?` in a buffer to check its exact filetype. Install the model tags you use in Ollama first.
+
+```lua
+require("autopilot").setup({
+  provider = "ollama",
+  model = "qwen2.5-coder:7b",
+  models_by_filetype = {
+    markdown = "hence-mini",
+    lua = "qwen2.5-coder:3b",
+    nix = "qwen2.5-coder:3b",
+  },
+})
+```
+
+Autopilot chooses the model for each request. In this example, Python and other unlisted filetypes use `qwen2.5-coder:7b`. Markdown buffers always ask for a short continuation in the surrounding style. Other filetypes keep the code completion prompt. The provider stays the same.
+
+## Multiple buffers and Neovim sessions
+
+Within one Neovim process, all buffers share one Autopilot engine. Switching from one README to another cancels the pending request for the previous buffer. Both use `hence-mini` with the configuration above.
+
+Each separate Neovim process starts its own engine on the first completion request. Both engines use the same local Ollama server. Closing one editor or cancelling its request leaves the other editor's request alone.
+
+Ollama can reuse a loaded model across sessions. If one editor requests Markdown and the other requests Python, Ollama may keep both models loaded if memory permits. Simultaneous requests can run in parallel or wait in a queue, depending on [Ollama's concurrency settings](https://docs.ollama.com/faq#how-does-ollama-handle-concurrent-requests). Run `ollama ps` to see which models are loaded.
+
 ## Choose a provider
 
 Call setup with one provider and an explicit model supported by your account. For example, with `OPENAI_API_KEY` already in Neovim's environment:

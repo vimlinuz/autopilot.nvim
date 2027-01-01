@@ -23,8 +23,13 @@ fn prepare(input: &Value) -> Result<Request> {
         .as_str()
         .filter(|s| !s.trim().is_empty())
         .ok_or("Specify a model")?;
+    let instruction = if input["filetype"] == "markdown" {
+        "Continue the Markdown document at <cursor>. Match the surrounding language, style and formatting. Return only a short insertion, including any necessary leading space, without repeating context or adding commentary."
+    } else {
+        "Return only the missing code at <cursor>, without Markdown or repeated context."
+    };
     let prompt = format!(
-        "Return only the missing code at <cursor>, without Markdown or repeated context.\n{}<cursor>{}",
+        "{instruction}\n{}<cursor>{}",
         input["prefix"].as_str().unwrap_or_default(),
         input["suffix"].as_str().unwrap_or_default()
     );

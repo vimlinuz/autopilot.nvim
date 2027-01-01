@@ -7,6 +7,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 seen = []
+models = []
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -15,6 +16,7 @@ class Handler(BaseHTTPRequestHandler):
         data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         prompt = data["messages"][0]["content"]
         seen.append(prompt)
+        models.append(data["model"])
         text = " first second\nthird"
         if "slow" in prompt:
             time.sleep(0.4)
@@ -54,6 +56,9 @@ with (
     )
     assert (
         len(seen) == 2
+        and models == ["writer", "demo"]
+        and seen[0].startswith("Continue the Markdown document")
+        and seen[1].startswith("Return only the missing code")
         and seen[0].endswith("slow<cursor>")
         and seen[1].endswith("fast<cursor>")
     ), seen

@@ -9,6 +9,7 @@ local config = {
 		return "synthetic"
 	end,
 	model = "demo",
+	models_by_filetype = { markdown = "writer" },
 	debounce_ms = 30,
 	mappings = { accept = "<F6>", word = "<F7>", line = "<F8>" },
 }
@@ -33,9 +34,10 @@ api.nvim_set_option_value("filetype", "gitcommit", { buf = 0 })
 keys("iexcluded")
 later(120, function()
 	assert(#marks() == 0)
-	api.nvim_set_option_value("filetype", "lua", { buf = 0 })
+	api.nvim_set_option_value("filetype", "markdown", { buf = 0 })
 	keys("<C-u>slow")
 	later(180, function()
+		api.nvim_set_option_value("filetype", "lua", { buf = 0 })
 		keys("<C-u>fast")
 		later(600, function()
 			local m = marks()

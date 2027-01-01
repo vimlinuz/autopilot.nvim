@@ -54,6 +54,7 @@ local function valid(s)
 		and eligible()
 		and api.nvim_get_current_win() == s.win
 		and api.nvim_get_current_buf() == s.buf
+		and vim.bo[s.buf].filetype == s.filetype
 		and api.nvim_buf_get_changedtick(s.buf) == s.tick
 		and vim.deep_equal(api.nvim_win_get_cursor(0), s.pos)
 end
@@ -156,7 +157,8 @@ local function request(s)
 	local ok, payload = pcall(vim.json.encode, {
 		id = s.id,
 		provider = opts.provider,
-		model = opts.model,
+		model = opts.models_by_filetype[s.filetype] or opts.model,
+		filetype = s.filetype,
 		endpoint = opts.endpoint,
 		key = key,
 		prefix = before,
@@ -178,6 +180,7 @@ local function snapshot()
 	current = {
 		id = serial,
 		buf = api.nvim_get_current_buf(),
+		filetype = vim.bo.filetype,
 		win = api.nvim_get_current_win(),
 		pos = api.nvim_win_get_cursor(0),
 		tick = api.nvim_buf_get_changedtick(0),
@@ -247,6 +250,7 @@ function M.setup(config)
 		provider = "ollama",
 		binary = "autopilot-nvim",
 		debounce_ms = 350,
+		models_by_filetype = {},
 		exclude = { "gitcommit", "gitrebase", "dotenv" },
 		mappings = { accept = "<M-a>", word = "<M-w>", line = "<M-l>", dismiss = "<M-e>" },
 	}, config or {})
@@ -254,7 +258,7 @@ function M.setup(config)
 	local function on(events, fn)
 		api.nvim_create_autocmd(events, { group = group, callback = fn })
 	end
-	on({ "InsertEnter", "TextChangedI", "CursorMovedI", "CompleteDone" }, schedule)
+	on({ "FileType", "InsertEnter", "TextChangedI", "CursorMovedI", "CompleteDone" }, schedule)
 	on({ "InsertLeave", "BufLeave", "WinLeave", "CompleteChanged", "TextChangedP" }, M.dismiss)
 	on("VimLeavePre", M.stop)
 	for action, lhs in pairs(opts.mappings) do
