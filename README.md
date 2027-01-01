@@ -137,6 +137,33 @@ credentials.json  secrets.json  secrets.yaml  secrets.yml
 .netrc  .npmrc  .git-credentials  *.tfvars
 ```
 
+### Use Ollama for all sensitive files
+
+Set `allow_sensitive_files.ollama_model` to send every eligible sensitive buffer to local Ollama, including matches from `extra_sensitive_patterns`. This opts in even for private keys and production credentials. For narrower access, use the [single-file option](#allow-one-sensitive-file-with-a-local-model).
+
+```lua
+require("autopilot").setup({
+  provider = "openai",
+  model = "gpt-4.1-mini",
+  exclude = { "gitcommit", "gitrebase" }, -- allow the dotenv filetype
+  models_by_filetype = {
+    dotenv = { provider = "ollama", model = "qwen2.5-coder:7b" },
+  },
+  extra_sensitive_patterns = { "private/**" },
+  allow_sensitive_files = {
+    ollama_model = "qwen2.5-coder:7b",
+    overrides = {
+      [".env"] = "qwen2.5-coder:3b",
+      ["credentials.json"] = "qwen2.5-coder:1.5b",
+    },
+  },
+})
+```
+
+Here, `.env.production` uses 7B while `.env` uses 3B. Optional overrides match sensitive files only, in order of absolute path, project-relative path, then filename. Ordinary files keep their usual provider. If Ollama fails, Autopilot never retries with a cloud provider.
+
+Filetype exclusions still win. The example removes the default `dotenv` exclusion and routes that filetype to Ollama even when the filename does not match a blocking pattern. Local completion shares text with the Ollama process. Use a trusted local server and locally installed models.
+
 ### Allow one sensitive file with a local model
 
 This example uses OpenAI for ordinary files. Only the project's `config/credentials.json` gets a local exception. Other files named `credentials.json` stay blocked.

@@ -161,7 +161,19 @@ local function file_policy(path)
 		return true
 	end
 	local target = vim.uv.fs_realpath(path)
-	if target and target ~= path and sensitive(target) then
+	local sensitive_target = target and target ~= path and sensitive(target)
+	local policy = opts.allow_sensitive_files
+	if policy and policy.ollama_model then
+		if not sensitive_target and not sensitive(path) then
+			return true
+		end
+		local overrides = policy.overrides or {}
+		local root = vim.fs.root(path, ".git") or vim.fn.getcwd()
+		local relative = path:sub(1, #root + 1) == root .. "/" and path:sub(#root + 2)
+		local model = overrides[path] or overrides[relative] or overrides[vim.fs.basename(path)] or policy.ollama_model
+		return true, { provider = "ollama", model = model }
+	end
+	if sensitive_target then
 		return false
 	end
 	local allowed = not sensitive(path)
@@ -327,8 +339,18 @@ function M.setup(config)
 		local pattern = (glob:find("/", 1, true) and glob:sub(1, 1) ~= "/") and "**/" .. glob or glob
 		table.insert(opts.sensitive_globs, vim.regex([[\c]] .. vim.fn.glob2regpat(pattern)))
 	end
-	if type(opts.allow_sensitive_files) ~= "boolean" then
-		assert(vim.islist(opts.allow_sensitive_files), "allow_sensitive_files must be a boolean or list")
+	local policy = opts.allow_sensitive_files
+	if type(policy) == "table" and policy.ollama_model ~= nil then
+		assert(type(policy.ollama_model) == "string" and policy.ollama_model:find("%S"), "Expected an Ollama model")
+		assert(policy.overrides == nil or type(policy.overrides) == "table", "Expected a table of model overrides")
+		for path, model in pairs(policy.overrides or {}) do
+			assert(
+				type(path) == "string" and path ~= "" and type(model) == "string" and model:find("%S"),
+				"Expected a filename mapped to an Ollama model"
+			)
+		end
+	elseif type(policy) ~= "boolean" then
+		assert(vim.islist(policy), "allow_sensitive_files must be a boolean, list or Ollama configuration")
 		for _, entry in ipairs(opts.allow_sensitive_files) do
 			if type(entry) ~= "string" then
 				assert(

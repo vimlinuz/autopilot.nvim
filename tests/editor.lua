@@ -113,7 +113,14 @@ end
 local cases = {
 	{ "default.pem", nil, nil, "default" },
 	{ "optin.pem", "cloud", nil, "all" },
-	{ ".env" },
+	{ ".env", nil, "dotenv", "local" },
+	{ ".env", "env-model", "dotenv", "include-dotenv" },
+	{ "other/credentials.json", "credentials-model" },
+	{ "config/credentials.json", "config-model" },
+	{ "private/subdir/data.lua", "sensitive-model" },
+	{ "server.key", "sensitive-model" },
+	{ "public.py", "cloud" },
+	{ ".env", nil, nil, "list" },
 	{ ".env.production" },
 	{ "private/subdir/data.lua" },
 	{ "server.KEY" },
@@ -130,12 +137,24 @@ local function check_file(i)
 		switch_filetype(1)
 		return
 	end
-	if i <= 3 then
+	if case[4] then
 		local settings = vim.deepcopy(config)
 		if case[4] == "default" then
 			settings.allow_sensitive_files = nil
 		elseif case[4] == "all" then
 			settings.allow_sensitive_files = true
+		elseif case[4] == "local" or case[4] == "include-dotenv" then
+			if case[4] == "include-dotenv" then
+				settings.exclude = { "gitcommit", "gitrebase" }
+			end
+			settings.allow_sensitive_files = {
+				ollama_model = "sensitive-model",
+				overrides = {
+					[".env"] = "env-model",
+					["credentials.json"] = "credentials-model",
+					["config/credentials.json"] = "config-model",
+				},
+			}
 		end
 		ap.setup(settings)
 	end
@@ -146,7 +165,7 @@ local function check_file(i)
 		if case[2] then
 			local payload = table.remove(requests)
 			assert(payload and payload.model == case[2], case[1])
-			if case[2] == "private-model" then
+			if case[2] ~= "cloud" then
 				assert(payload.provider == "ollama" and not payload.key and not payload.endpoint)
 			end
 		end
