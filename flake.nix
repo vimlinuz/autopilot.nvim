@@ -42,6 +42,27 @@
         }
       );
       formatter = each (_: fmt: fmt.config.build.wrapper);
+      packages = each (
+        pkgs: _: {
+          default = pkgs.rustPlatform.buildRustPackage {
+            pname = "autopilot-nvim";
+            version = "0.1.0";
+            src = pkgs.lib.fileset.toSource {
+              root = ./.;
+              fileset = pkgs.lib.fileset.unions [
+                ./Cargo.toml
+                ./Cargo.lock
+                ./src
+              ];
+            };
+            cargoLock.lockFile = ./Cargo.lock;
+            nativeBuildInputs = [ pkgs.makeWrapper ];
+            postInstall = ''
+              wrapProgram "$out/bin/autopilot-nvim" --prefix PATH : ${pkgs.curl}/bin
+            '';
+          };
+        }
+      );
       checks = each (_: fmt: { formatting = fmt.config.build.check self; });
     };
 }

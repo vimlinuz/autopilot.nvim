@@ -1,0 +1,149 @@
+"""Run the engine with a curl shim that routes every request to loopback."""
+
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+requests = []
+started = threading.Event()
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def do_POST(self):
+        data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        requests.append((self.path, self.headers, data))
+        model = data.get("model")
+        if model == "slow":
+            started.set()
+            time.sleep(0.5)
+        status = {"redirect": 307, "missing": 404, "bad": 401}.get(model, 200)
+        self.send_response(status)
+        self.send_header("Location", "/leak")
+        self.end_headers()
+        message = {"content": "hello"}
+        part = {"text": "hello"}
+        if self.path.endswith("/api/chat"):
+            result = {"message": message}
+        elif self.path.endswith("/messages"):
+            result = {"content": [part]}
+        elif self.path.endswith(":generateContent"):
+            result = {"candidates": [{"content": {"parts": [part]}}]}
+        else:
+            result = {"choices": [{"message": message}]}
+        try:
+            self.wfile.write(
+                b"invalid" if model == "invalid" else json.dumps(result).encode()
+            )
+        except BrokenPipeError:
+            pass
+
+
+def run(folder, base):
+    shim = Path(folder) / "curl"
+    shim.write_text(f"""#!/usr/bin/env python3
+import os,sys
+args=sys.argv[1:]
+assert '--url' in args and 'synthetic' not in str(args)
+args[args.index('--url')+1]='{base}/'+args[args.index('--url')+1].split('://')[1]
+os.execv('{shutil.which("curl")}', ['curl',*args])
+""")
+    shim.chmod(0o700)
+    proc = subprocess.Popen(
+        ["target/debug/autopilot-nvim"],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+        env={"PATH": folder + ":" + os.environ["PATH"]},
+    )
+    seq = 0
+
+    def send(provider, model="demo", key="synthetic"):
+        nonlocal seq
+        seq += 1
+        print(
+            json.dumps(
+                dict(
+                    id=seq,
+                    provider=provider,
+                    model=model,
+                    key=key,
+                    endpoint=base + "/chat",
+                    prefix='synthetic "x"\n',
+                    suffix="end",
+                )
+            ),
+            file=proc.stdin,
+            flush=True,
+        )
+
+    def read():
+        reply = json.loads(proc.stdout.readline())
+        assert reply["id"] == seq and "synthetic" not in str(reply), reply
+        return reply
+
+    for provider, path in {
+        "openai": "api.openai.com/v1/chat/completions",
+        "groq": "api.groq.com/openai/v1/chat/completions",
+        "openrouter": "openrouter.ai/api/v1/chat/completions",
+        "custom": base.split("//")[1] + "/chat",
+        "ollama": "127.0.0.1:11434/api/chat",
+        "anthropic": "api.anthropic.com/v1/messages",
+        "gemini": "generativelanguage.googleapis.com/v1beta/models/demo:generateContent",
+    }.items():
+        send(provider)
+        reply = read()
+        assert reply.get("text") == "hello", (provider, reply)
+        url, h, d = requests[-1]
+        assert url == "/" + path
+        auth = {
+            k: h[k] for k in ("x-api-key", "x-goog-api-key", "Authorization") if k in h
+        }
+        if provider == "gemini":
+            assert auth == {"x-goog-api-key": "synthetic"}
+            prompt = d["contents"][0]["parts"][0]["text"]
+        else:
+            assert d["model"] == "demo"
+            prompt = d["messages"][0]["content"]
+            if provider == "ollama":
+                assert not auth and d["stream"] is False
+            elif provider == "anthropic":
+                assert (
+                    auth == {"x-api-key": "synthetic"}
+                    and h["anthropic-version"] == "2023-06-01"
+                    and d["max_tokens"]
+                )
+            else:
+                assert auth == {"Authorization": "Bearer synthetic"}
+        assert prompt.endswith('synthetic "x"\n<cursor>end')
+        if provider != "ollama":
+            send(provider, key="")
+            assert "key" in read()["error"]
+    send("ollama", "slow")
+    assert started.wait(2)
+    print('{"cancel":true}', file=proc.stdin, flush=True)
+    time.sleep(0.6)
+    for model in ("redirect", "missing", "bad", "invalid", "demo:cloud", ""):
+        send("ollama", model)
+        assert "error" in read()
+    assert len(requests) == 12
+    proc.stdin.close()
+    assert proc.wait(timeout=3) == 0
+
+
+with (
+    tempfile.TemporaryDirectory() as folder,
+    ThreadingHTTPServer(("127.0.0.1", 0), Handler) as http,
+):
+    threading.Thread(target=http.serve_forever, daemon=True).start()
+    run(folder, f"http://127.0.0.1:{http.server_port}")
+    http.shutdown()
+print("provider tests passed")
