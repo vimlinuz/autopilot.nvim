@@ -16,6 +16,8 @@ check_context({ long .. long }, { 1, #long }, 4, 0.5, "界界", "界界")
 check_context({ "abc" }, { 1, 3 }, 2, 0, "bc", "")
 check_context({ "" }, { 1, 0 }, 4, 1, "", "")
 assert(not pcall(ap.setup, { stream = "yes" }))
+assert(not pcall(ap.setup, { chat = { context_order = "invalid" } }))
+assert(not pcall(ap.setup, { chat = { include_examples = "yes" } }))
 assert(not pcall(ap.setup, { fim = { language_hint = "yes" } }))
 do
 	local hint = require("autopilot.fim")
@@ -52,6 +54,7 @@ assert(
 	not pcall(ap.setup, { models_by_filetype = { lua = { provider = "ollama", model = "demo", context_ratio = 1.1 } } })
 )
 local config = {
+	chat = { context_order = "suffix_first" },
 	binary = vim.fn.getcwd() .. "/result/bin/autopilot-nvim",
 	provider = "custom",
 	endpoint = vim.env.MOCK,
@@ -113,6 +116,7 @@ local function test_editor()
 	rawset(functions, "chansend", send)
 	assert(#requests == 3, vim.inspect(requests))
 	local cloud, local_model, custom = unpack(requests)
+	assert(cloud.chat.context_order == "suffix_first" and local_model.chat.include_examples == false)
 	assert(cloud.stream == false and local_model.stream and custom.stream)
 	assert(#cloud.prefix > 3 and local_model.prefix == cloud.prefix:sub(-3))
 	assert(local_model.mode == "auto" and cloud.mode == "auto" and custom.mode == "auto")

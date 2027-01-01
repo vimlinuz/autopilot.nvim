@@ -73,28 +73,29 @@ To change a shortcut or disable one, add `mappings = { accept = "<C-y>", word = 
 
 Call `setup()` once with the settings you need. Each full example below is an alternative configuration. Combine the relevant fields in one table.
 
-| Option                     | Default                                             | Purpose                                                                                         |
-| -------------------------- | --------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| `provider`                 | `"ollama"`                                          | [Choose a provider](#choose-a-provider)                                                         |
-| `model`                    | Required for the default route                      | Model tag or API model ID                                                                       |
-| `models_by_filetype`       | `{}`                                                | [Override the model](#choose-a-model-by-filetype) or [provider](#choose-a-provider-by-filetype) |
-| `mode`                     | `"auto"`                                            | [Choose between FIM and chat](#choosing-a-completion-mode)                                      |
-| `fim`                      | `{ language_hint = false, indentation_hint = false }` | [Add language and indentation hints to FIM requests](#fim-hints)                               |
-| `stream`                   | `true`                                              | [Show suggestions as they arrive](#streaming-completions)                                       |
-| `context_window`           | `4096`                                              | [Characters around the cursor](#context-window)                                                 |
-| `context_ratio`            | `0.75`                                              | Share reserved for text before the cursor                                                       |
-| `debounce_ms`              | `350`                                               | Wait after typing or moving before requesting a completion                                      |
-| `throttle_ms`              | `1000`                                              | [Minimum time between completion requests](#debounce-and-throttle)                              |
-| `stream_animation`         | `{ enabled = true, duration = 80, fps = 30 }`        | [Smooth text reveal](#streaming-completions)                                                    |
-| `accept_animation`         | `{ enabled = true, duration = 160, fps = 60 }`       | [Syntax color sweep](#acceptance-animation)                                                      |
-| `spinner`                  | `true`                                              | [Animate pending requests](#spinner)                                                            |
-| `mappings`                 | [Default shortcuts](#keymaps)                       | Customize Insert mode keys                                                                      |
-| `exclude`                  | `gitcommit`, `gitrebase`, `dotenv`                  | Skip these filetypes                                                                            |
-| `allow_sensitive_files`    | `false`                                             | [Control sensitive file exceptions](#sensitive-files)                                           |
-| `extra_sensitive_patterns` | `{}`                                                | Additional filename or path globs to block                                                      |
-| `endpoint`                 | Unset                                               | [Custom provider URL](#custom-endpoint)                                                         |
-| `api_key`                  | [Provider environment variable](#choose-a-provider) | Optional key callback for API providers                                                         |
-| `binary`                   | `"autopilot-nvim"`                                  | Engine executable name or absolute path                                                         |
+| Option                     | Default                                                        | Purpose                                                                                         |
+| -------------------------- | -------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `provider`                 | `"ollama"`                                                     | [Choose a provider](#choose-a-provider)                                                         |
+| `model`                    | Required for the default route                                 | Model tag or API model ID                                                                       |
+| `models_by_filetype`       | `{}`                                                           | [Override the model](#choose-a-model-by-filetype) or [provider](#choose-a-provider-by-filetype) |
+| `mode`                     | `"auto"`                                                       | [Choose between FIM and chat](#choosing-a-completion-mode)                                      |
+| `chat`                     | `{ context_order = "prefix_first", include_examples = false }` | [Change chat context order and add examples](#chat-prompts)                                     |
+| `fim`                      | `{ language_hint = false, indentation_hint = false }`          | [Add language and indentation hints to FIM requests](#fim-hints)                                |
+| `stream`                   | `true`                                                         | [Show suggestions as they arrive](#streaming-completions)                                       |
+| `context_window`           | `4096`                                                         | [Characters around the cursor](#context-window)                                                 |
+| `context_ratio`            | `0.75`                                                         | Share reserved for text before the cursor                                                       |
+| `debounce_ms`              | `350`                                                          | Wait after typing or moving before requesting a completion                                      |
+| `throttle_ms`              | `1000`                                                         | [Minimum time between completion requests](#debounce-and-throttle)                              |
+| `stream_animation`         | `{ enabled = true, duration = 80, fps = 30 }`                  | [Smooth text reveal](#streaming-completions)                                                    |
+| `accept_animation`         | `{ enabled = true, duration = 160, fps = 60 }`                 | [Syntax color sweep](#acceptance-animation)                                                     |
+| `spinner`                  | `true`                                                         | [Animate pending requests](#spinner)                                                            |
+| `mappings`                 | [Default shortcuts](#keymaps)                                  | Customize Insert mode keys                                                                      |
+| `exclude`                  | `gitcommit`, `gitrebase`, `dotenv`                             | Skip these filetypes                                                                            |
+| `allow_sensitive_files`    | `false`                                                        | [Control sensitive file exceptions](#sensitive-files)                                           |
+| `extra_sensitive_patterns` | `{}`                                                           | Additional filename or path globs to block                                                      |
+| `endpoint`                 | Unset                                                          | [Custom provider URL](#custom-endpoint)                                                         |
+| `api_key`                  | [Provider environment variable](#choose-a-provider)            | Optional key callback for API providers                                                         |
+| `binary`                   | `"autopilot-nvim"`                                             | Engine executable name or absolute path                                                         |
 
 To disable completion in the current buffer, run `:lua vim.b.autopilot_disable = true`. Set it to `false` to resume. To stop the plugin across buffers, run `:lua require("autopilot").stop()`. Call `setup()` again to restart it.
 
@@ -309,6 +310,50 @@ require("autopilot").setup({
 You can omit `mode = "auto"` for the same behavior. Both models use automatic selection. On the first request for each Ollama model, Autopilot sends only the model name to local `/api/show`. It checks for `insert` in the reported capabilities and caches the decision until the engine restarts. Restart Neovim after replacing a model under the same tag.
 
 If the check fails or capabilities are missing, that request uses chat and the next request retries detection. Other providers always use chat in automatic mode. A failed FIM completion does not trigger a second completion request. You can still force `"chat"` or `"fim"` for a specific filetype.
+
+### Chat prompts
+
+If a chat model repeats the beginning of a line, try putting the text before the cursor last. Update both the plugin and Rust engine to use these settings.
+
+```lua
+require("autopilot").setup({
+  model = "qwen2.5-coder:7b",
+  mode = "chat", -- force chat even if Ollama supports FIM
+  chat = {
+    context_order = "suffix_first",
+    include_examples = true,
+  },
+})
+```
+
+- `"prefix_first"` (default) keeps the source in order, for example `fn hello(name: <cursor>)`.
+- `"suffix_first"` sends the text after the cursor first, then ends the prompt with the prefix and cursor marker. The same example becomes
+
+  ```text
+  <contextAfterCursor>
+  )
+  <contextBeforeCursor>
+  fn hello(name: <cursor>
+  ```
+
+- `include_examples` (default `false`) adds two examples in the selected order. For instance, `print(mes<cursor>)` needs just `sage`. Markdown buffers use prose examples.
+
+These options apply to every chat provider, including chat selected by `auto`. They leave FIM requests unchanged. Examples and labels add prompt tokens outside the [context window](#context-window). Autopilot does not remove repeated prefixes.
+
+#### Local chat benchmark
+
+With Ollama running and `qwen2.5-coder:7b` installed, run `cargo build` followed by `python3 tests/bench_chat.py`. Pass a local model tag as the first argument to compare another model. The script uses synthetic text and forces chat at temperature zero with a 64-token output limit.
+
+One CPU run tested eight short gaps across Rust, Python, Lua, JavaScript and Markdown once per configuration. An exact match requires the raw reply to equal the expected insertion, including whitespace. This strict score can miss valid alternatives and counts fenced replies as misses before Autopilot strips code fences.
+
+| Context order | Examples | Exact matches | Mean prompt tokens | Median prompt evaluation |
+| ------------- | -------- | ------------- | ------------------ | ------------------------ |
+| Prefix first  | Off      | 0/8           | 78.0               | 750 ms                   |
+| Prefix first  | On       | 0/8           | 108.6              | 1,481 ms                 |
+| Suffix first  | Off      | 0/8           | 86.8               | 905 ms                   |
+| Suffix first  | On       | 1/8           | 134.3              | 2,027 ms                 |
+
+Only the Lua case matched exactly. All four variants repeated the function definition for the Rust `fn hello_` case. This small sample gives little reason to change the defaults. Timings cover prompt processing only and depend on hardware and cache reuse.
 
 ### Fill-in-the-middle completion with Ollama
 

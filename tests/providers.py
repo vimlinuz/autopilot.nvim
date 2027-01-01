@@ -184,10 +184,29 @@ os.execv('{shutil.which("curl")}', ['curl',*args])
                 assert auth == {"Authorization": "Bearer synthetic"}
         assert "FIM-only" not in prompt
         assert prompt.endswith('synthetic "x"\n<cursor>end')
+        assert "Example:" not in prompt
+        chat = {"context_order": "suffix_first", "include_examples": True}
+        send(provider, mode="chat", chat=chat)
+        assert read()["text"] == "hello"
+        d = requests[-1][2]
+        prompt = (
+            d["contents"][0]["parts"][0]["text"]
+            if provider == "gemini"
+            else d["messages"][0]["content"]
+        )
+        assert prompt.count("Example:") == 2 and "Insertion: sage" in prompt
+        assert prompt.endswith(
+            '<contextAfterCursor>\nend\n<contextBeforeCursor>\nsynthetic "x"\n<cursor>'
+        )
         if provider != "ollama":
             send(provider, key="")
             assert "key" in read()["error"]
-    send("ollama", mode="fim", prefix="fn hello(name: ", suffix=")")
+    send("ollama", mode="chat", filetype="markdown", chat={"include_examples": True})
+    assert read()["text"] == "hello"
+    prompt = requests[-1][2]["messages"][0]["content"]
+    assert "doc<cursor> for details." in prompt and "print(mes" not in prompt
+    assert prompt.endswith('synthetic "x"\n<cursor>end')
+    send("ollama", mode="fim", chat=chat, prefix="fn hello(name: ", suffix=")")
     assert read()["text"] == "&str"
     url, headers, data = requests[-1]
     assert url == "/127.0.0.1:11434/api/generate"
@@ -228,7 +247,7 @@ os.execv('{shutil.which("curl")}', ['curl',*args])
     send("openai", "slow")
     print(json.dumps({"cancel": seq - 1}), file=proc.stdin, flush=True)
     assert read()["text"] == "hello"
-    assert len(requests) == 18
+    assert len(requests) == 26
     requests.clear()
     for model, expected in (
         ("coder", "&str"),
@@ -237,12 +256,14 @@ os.execv('{shutil.which("curl")}', ['curl',*args])
         ("writer", "hello"),
         ("legacy", "hello"),
     ):
-        send("ollama", model, fim_hint=hint)
+        send("ollama", model, fim_hint=hint, chat={"context_order": "suffix_first"})
         assert read()["text"] == expected
         if model == "coder":
             assert requests[-1][2]["prompt"].startswith(hint)
         else:
-            assert hint not in requests[-1][2]["messages"][0]["content"]
+            prompt = requests[-1][2]["messages"][0]["content"]
+            assert hint not in prompt and "Example:" not in prompt
+            assert prompt.endswith("<cursor>")
     assert [path.split("/")[-1] for path, _, _ in requests] == [
         "show",
         "generate",

@@ -345,6 +345,7 @@ local function request(s)
 		filetype = s.filetype,
 		endpoint = provider == "custom" and route.endpoint or nil,
 		key = key,
+		chat = opts.chat,
 		fim_hint = provider == "ollama" and route.mode ~= "chat" and require("autopilot.fim")(s.buf, opts.fim) or nil,
 		prefix = before,
 		suffix = after,
@@ -528,6 +529,7 @@ function M.setup(config)
 		provider = "ollama",
 		binary = "autopilot-nvim",
 		stream = true,
+		chat = { context_order = "prefix_first", include_examples = false },
 		fim = { language_hint = false, indentation_hint = false },
 		accept_animation = { enabled = true, duration = 160, fps = 60 },
 		stream_animation = { enabled = true, duration = 80, fps = 30 },
@@ -542,6 +544,12 @@ function M.setup(config)
 		exclude = { "gitcommit", "gitrebase", "dotenv" },
 		mappings = { accept = "<M-a>", word = "<M-w>", line = "<M-l>", dismiss = "<M-e>" },
 	}, config or {})
+	assert(
+		type(opts.chat) == "table"
+			and (opts.chat.context_order == "prefix_first" or opts.chat.context_order == "suffix_first")
+			and type(opts.chat.include_examples) == "boolean",
+		"Expected chat.context_order 'prefix_first' or 'suffix_first' and boolean chat.include_examples"
+	)
 	assert(
 		type(opts.fim) == "table"
 			and type(opts.fim.language_hint) == "boolean"
