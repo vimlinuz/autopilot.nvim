@@ -11,6 +11,7 @@ Inline AI completions for Neovim 0.10+. Use local Ollama models or an API provid
 | Use Qwen for code and a writing model for Markdown | [Models by filetype](#choose-a-model-by-filetype)                                                                                                              |
 | Connect an API or mix local and cloud models       | [Providers and keys](#choose-a-provider) · [Providers by filetype](#choose-a-provider-by-filetype) · [Custom endpoint](#custom-endpoint)                       |
 | Cycle through completions on demand | [Multiple suggestions and demo](docs/multiple-suggestions.md) |
+| Build a custom spinner or statusline | [Request and suggestion events](docs/events.md) |
 | Tune randomness, output length and stop sequences | [Generation options](docs/generation.md) |
 | Control what the model sees                        | [Context window](#context-window) · [Privacy and limits](#privacy-and-limits)                                                                                  |
 | Keep secrets local                                 | [Blocked files](#sensitive-files) · [Allow one file](#allow-one-sensitive-file-with-a-local-model) · [Use Ollama for all](#use-ollama-for-all-sensitive-files) |

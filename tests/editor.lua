@@ -127,7 +127,34 @@ rawset(functions, "chansend", function(_, data)
 		table.insert(requests, payload)
 	end
 end)
+local events = {}
+api.nvim_create_autocmd("User", {
+	pattern = "Autopilot*",
+	callback = function(event)
+		table.insert(events, { event.match, event.data })
+	end,
+})
+local function check_events(expected)
+	local names = {}
+	for _, event in ipairs(events) do
+		local data = event[2]
+		assert(type(data.request_id) == "number")
+		assert(
+			vim.deep_equal(data, {
+				request_id = data.request_id,
+				bufnr = api.nvim_get_current_buf(),
+				provider = "custom",
+				model = "demo",
+			}),
+			vim.inspect(data)
+		)
+		table.insert(names, event[1]:sub(#"Autopilot" + 1))
+	end
+	assert(table.concat(names, " ") == expected, vim.inspect(events))
+end
+
 local function test_choices()
+	events = {}
 	assert(vim.fn.maparg("<M-]>", "i") == "")
 	config.n_completions = 2
 	config.mappings.next, config.mappings.prev = "<F9>", "<F10>"
@@ -163,7 +190,35 @@ local function test_choices()
 		assert(#marks() == 0)
 		ap.stop()
 		assert(vim.fn.maparg("<F9>", "i") == "")
-		vim.cmd("qa!")
+		check_events("RequestStarted RequestFinished RequestStarted RequestFinished SuggestionAccepted")
+		assert(events[1][2].request_id == events[2][2].request_id)
+		assert(events[3][2].request_id == events[5][2].request_id)
+		events = {}
+		ap.setup(config)
+		keys("<C-u>cycle")
+	end)
+	later(1450, function()
+		check("two", "  1/2")
+		ap.dismiss()
+		ap.dismiss()
+	end)
+	later(1550, function()
+		check_events("RequestStarted RequestFinished SuggestionDismissed")
+		events = {}
+		config.api_key = function()
+			error("secret")
+		end
+		config.model = "/private/model"
+		ap.setup(config)
+		keys("<C-u>failure")
+		later(200, function()
+			assert(
+				#events == 2 and events[1][1] == "AutopilotRequestStarted" and events[2][1] == "AutopilotRequestFailed",
+				vim.inspect(events)
+			)
+			assert(events[2][2].model == nil and vim.deep_equal(events[1][2], events[2][2]))
+			vim.cmd("qa!")
+		end)
 	end)
 end
 
@@ -191,6 +246,7 @@ local function test_editor()
 	config.stream_animation = { duration = 500, fps = 10 }
 	ap.setup(config)
 	api.nvim_set_option_value("filetype", "markdown", { buf = 0 })
+	events = {}
 	keys("<C-u>slow")
 	later(280, function()
 		local spinner = marks()
@@ -240,6 +296,15 @@ local function test_editor()
 							assert(#sweep_marks() == 0)
 							ap.stop()
 							assert(vim.fn.maparg("<F6>", "i") == "")
+							assert(
+								events[2][1] == "AutopilotRequestCancelled" and events[2][2].model == "writer",
+								vim.inspect(events)
+							)
+							table.remove(events, 1)
+							table.remove(events, 1)
+							check_events(
+								"RequestStarted RequestCancelled SuggestionAccepted SuggestionAccepted SuggestionAccepted"
+							)
 							test_choices()
 						end)
 					end)

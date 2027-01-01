@@ -31,11 +31,31 @@ local function stop_timer()
 	end
 end
 
-function M.dismiss()
+-- Only copy public metadata. Deliver after the editor transition so callbacks
+-- can safely change plugin state, even when triggered from another autocmd.
+local function emit(s, name)
+	local data = vim.deepcopy(s.metadata)
+	vim.schedule(function()
+		api.nvim_exec_autocmds("User", { pattern = "Autopilot" .. name, modeline = false, data = data })
+	end)
+end
+
+local function finish_request(s, outcome)
+	if s and s.pending then
+		s.pending = false
+		emit(s, "Request" .. outcome)
+	end
+end
+
+local function clear(replacing)
 	stop_timer()
 	if current then
 		if current.pending and job then
 			pcall(vim.fn.chansend, job, vim.json.encode({ cancel = current.id }) .. "\n")
+		end
+		finish_request(current, "Cancelled")
+		if current.text and not replacing then
+			emit(current, "SuggestionDismissed")
 		end
 		if api.nvim_buf_is_valid(current.buf) then
 			api.nvim_buf_clear_namespace(current.buf, ns, 0, -1)
@@ -43,6 +63,10 @@ function M.dismiss()
 		end
 		current = nil
 	end
+end
+
+function M.dismiss()
+	clear(false)
 end
 
 local function eligible()
@@ -172,17 +196,24 @@ end
 
 local function select_choice(s, index)
 	s.index = index
-	s.available = s.choices[index]
+	s.available = s.choices[index].text
+	s.metadata = s.choices[index].metadata
 	show(s, s.available)
 end
 
 local function receive(line)
 	local ok, r = pcall(vim.json.decode, line)
 	local s = current
-	if not ok or type(r) ~= "table" or not valid(s) or r.id ~= s.id or not s.pending then
+	if not ok or type(r) ~= "table" or not s or r.id ~= s.id or not s.pending then
 		return
 	end
-	s.pending = r.partial == true
+	if not valid(s) then
+		M.dismiss()
+		return
+	end
+	if r.error or r.text == "" or r.partial ~= true then
+		finish_request(s, r.error and "Failed" or "Finished")
+	end
 	if not s.available then
 		stop_timer()
 	end
@@ -193,7 +224,7 @@ local function receive(line)
 	if r.error or r.text == "" then
 		if s.choices and #s.choices > 0 then
 			stop_timer()
-			s.pending, s.revealing = false, false
+			s.revealing = false
 			select_choice(s, #s.choices)
 		else
 			M.dismiss()
@@ -205,13 +236,17 @@ local function receive(line)
 	end
 	last_error = nil
 	if s.choices and not s.pending then
-		if vim.tbl_contains(s.choices, r.text) then
+		if
+			vim.tbl_contains(s.choices, function(choice)
+				return choice.text == r.text
+			end, { predicate = true })
+		then
 			stop_timer()
 			s.revealing = false
 			select_choice(s, #s.choices)
 			return
 		end
-		table.insert(s.choices, r.text)
+		table.insert(s.choices, { text = r.text, metadata = s.metadata })
 	end
 	reveal(s, r.text)
 end
@@ -239,6 +274,7 @@ local function start()
 		on_exit = function(channel)
 			if channel == job then
 				job = nil
+				finish_request(current, "Failed")
 				M.dismiss()
 				warn("engine stopped")
 			end
@@ -339,11 +375,23 @@ local function request(s)
 		context(s.buf, s.pos, route.context_window or opts.context_window, route.context_ratio or opts.context_ratio)
 	local provider = route.provider
 	local model = type(override) == "string" and override or route.model
+	-- Exclude paths, URLs and arbitrary strings while allowing org/model tags.
+	local label = type(model) == "string"
+		and (model:match("^[%w_][%w_.:-]*$") or model:match("^[%w_][%w_.-]*/[%w_][%w_.:-]*$"))
+	s.metadata = {
+		request_id = s.id,
+		bufnr = s.buf,
+		provider = (provider == "ollama" or keys[provider]) and provider or nil,
+		model = label,
+	}
+	s.pending = true
+	emit(s, "RequestStarted")
 	local key
 	if provider ~= "ollama" then
 		if route.api_key then
 			local ok, value = pcall(route.api_key, provider)
 			if not ok or type(value) ~= "string" then
+				finish_request(s, "Failed")
 				warn("key callback failed")
 				return
 			end
@@ -352,7 +400,12 @@ local function request(s)
 			key = vim.env[keys[provider]]
 		end
 	end
-	if not valid(s) or not start() then
+	if not valid(s) then
+		finish_request(s, "Cancelled")
+		return
+	end
+	if not start() then
+		finish_request(s, "Failed")
 		return
 	end
 	local stream = route.stream
@@ -379,11 +432,13 @@ local function request(s)
 		suffix = after,
 	})
 	if not ok then
+		finish_request(s, "Failed")
 		warn("cannot encode context")
 		return
 	end
-	s.pending = true
-	if not pcall(vim.fn.chansend, job, payload .. "\n") then
+	local sent, count = pcall(vim.fn.chansend, job, payload .. "\n")
+	if not sent or count == 0 then
+		finish_request(s, "Failed")
 		M.dismiss()
 		warn("cannot contact engine")
 	else
@@ -459,7 +514,7 @@ local function cycle(step)
 	if index > #choices and step > 0 then
 		return
 	end
-	M.dismiss()
+	clear(true)
 	local next_state = snapshot()
 	next_state.choices = choices
 	if step > 0 and index == #choices and index < opts.n_completions then
@@ -543,12 +598,14 @@ function M.accept(kind)
 		text = text:match("^[^\n]*\n") or text
 	end
 	local rest = available:sub(#text + 1)
-	M.dismiss()
+	clear(true)
 	local lines = vim.split(text, "\n", { plain = true })
 	local row, col = unpack(s.pos)
 	api.nvim_buf_set_text(s.buf, row - 1, col, row - 1, col, lines)
 	api.nvim_win_set_cursor(0, { row + #lines - 1, (#lines == 1 and col or 0) + #lines[#lines] })
 	local next_state = snapshot()
+	emit(s, "SuggestionAccepted")
+	next_state.metadata = s.metadata
 	sweep(next_state, row, col, lines)
 	if rest ~= "" then
 		show(next_state, rest)
