@@ -85,7 +85,7 @@ Call `setup()` once with the settings you need. Each full example below is an al
 | `debounce_ms`              | `350`                                               | Wait after typing or moving before requesting a completion                                      |
 | `throttle_ms`              | `1000`                                              | [Minimum time between completion requests](#debounce-and-throttle)                              |
 | `stream_animation`         | `{ enabled = true, duration = 80, fps = 30 }`        | [Smooth text reveal](#streaming-completions)                                                    |
-| `accept_animation`         | `{ enabled = true, duration = 160, fps = 60 }`       | Reveal syntax colors after acceptance                                                         |
+| `accept_animation`         | `{ enabled = true, duration = 160, fps = 60 }`       | [Syntax color sweep](#acceptance-animation)                                                      |
 | `spinner`                  | `true`                                              | [Animate pending requests](#spinner)                                                            |
 | `mappings`                 | [Default shortcuts](#keymaps)                       | Customize Insert mode keys                                                                      |
 | `exclude`                  | `gitcommit`, `gitrebase`, `dotenv`                  | Skip these filetypes                                                                            |
@@ -99,9 +99,9 @@ To disable completion in the current buffer, run `:lua vim.b.autopilot_disable =
 
 ### Streaming completions
 
-![The loading dots disappear as a Rust function appears in ghost text and is accepted](docs/demos/smooth-streaming.gif)
+![A Rust completion streams in as ghost text. Alt-a reveals syntax colors from left to right, followed by a slow replay.](docs/demos/smooth-streaming.gif)
 
-*Rendered from Neovim preview updates using a simulated slow API response.*
+The demo shows streaming and [acceptance](#acceptance-animation) at normal speed, then replays the color sweep five times slower. It uses Neovim preview and highlight updates from a simulated slow API response. Colors are illustrative.
 
 Ghost text starts appearing as soon as usable text arrives. The engine sends partial previews at most once every 50 ms. Neovim reveals longer chunks over up to 80 ms at a target of 30 frames per second. Single characters and final results appear immediately. New chunks join the current animation without extending it.
 
@@ -109,13 +109,12 @@ Set `stream_animation = { enabled = false }` for instant previews or customize t
 
 ```lua
 require("autopilot").setup({
+  model = "qwen2.5-coder:7b",
   stream_animation = { enabled = true, duration = 120, fps = 45 },
 })
 ```
 
 Accepting stops generation and uses the latest received text, including characters still being revealed. Word and line acceptance leave the rest available. Typing, moving or dismissing cancels the request. If the request times out, you can still accept usable text already received.
-
-Autopilot inserts accepted text immediately. Each accepted line transitions from ghost text to your syntax colors from left to right over 160 ms at a target of 60 fps. Typing or moving the cursor ends the effect. Set `accept_animation = { enabled = false }` to disable it independently of streaming.
 
 Streaming defaults to `true` for every provider, including custom endpoints. Set `stream = false` to wait for complete responses. Filetype overrides inherit this setting unless they specify their own value.
 
@@ -130,6 +129,18 @@ require("autopilot").setup({
 ```
 
 Update both the Lua plugin and Rust binary for streaming. If a custom endpoint rejects streaming requests, disable streaming for that route. Autopilot never retries a completion automatically.
+
+### Acceptance animation
+
+Press **Alt-a** to insert the suggestion immediately. Your colorscheme’s syntax colors sweep across each accepted line from left to right. With **Alt-w** or **Alt-l**, only the accepted word or line animates. The remaining suggestion stays dim. You can keep typing or move the cursor to end the effect early.
+
+The default sweep takes 160 ms and targets 60 frames per second. To slow it down, add this field to your existing `setup()` table.
+
+```lua
+accept_animation = { enabled = true, duration = 300, fps = 60 },
+```
+
+Both `duration` (milliseconds) and `fps` take positive integers. Set `accept_animation = { enabled = false }` for immediate syntax colors. This setting works independently of `stream`, `stream_animation` and `spinner`.
 
 ### Debounce and throttle
 
