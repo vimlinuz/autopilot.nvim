@@ -93,6 +93,7 @@ require("autopilot").setup({
   model = "gpt-4.1-mini",
   binary = "autopilot-nvim",
   debounce_ms = 350,
+  spinner = false,
   exclude = { "gitcommit", "gitrebase", "dotenv" },
   mappings = {
     accept = "<M-a>",
@@ -102,6 +103,8 @@ require("autopilot").setup({
   },
 })
 ```
+
+Set `spinner = true` to show a small animated spinner at the end of the current line while waiting for a completion. It appears after 100 ms to avoid flashing on fast replies and disappears when the request finishes or is cancelled. Set `spinner = false` or omit it to keep it off.
 
 Set any mapping to `false` to disable it. Existing mappings visible during setup take precedence. Run `:lua require("autopilot").stop()` to disable the plugin or call setup again to switch providers.
 

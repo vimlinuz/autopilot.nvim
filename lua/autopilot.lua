@@ -20,12 +20,16 @@ local function warn(message)
 	end
 end
 
-function M.dismiss()
+local function stop_timer()
 	if timer and not timer:is_closing() then
 		timer:stop()
 		timer:close()
 		timer = nil
 	end
+end
+
+function M.dismiss()
+	stop_timer()
 	if current then
 		if current.pending and job then
 			pcall(vim.fn.chansend, job, vim.json.encode({ cancel = current.id }) .. "\n")
@@ -60,6 +64,30 @@ local function valid(s)
 		and vim.deep_equal(api.nvim_win_get_cursor(0), s.pos)
 end
 
+local frames = { "⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏" }
+
+local function start_spinner(s)
+	local frame = 1
+	local function tick()
+		if current ~= s or not s.pending then
+			return
+		end
+		timer = nil
+		if not valid(s) then
+			M.dismiss()
+			return
+		end
+		s.spinner = api.nvim_buf_set_extmark(s.buf, ns, s.pos[1] - 1, 0, {
+			id = s.spinner,
+			virt_text = { { frames[frame], "Comment" } },
+			virt_text_pos = "eol",
+		})
+		frame = frame % #frames + 1
+		timer = vim.defer_fn(tick, 100)
+	end
+	timer = vim.defer_fn(tick, 100)
+end
+
 local function show(s, text)
 	s.text = text
 	local lines = vim.split(text, "\n", { plain = true })
@@ -83,6 +111,10 @@ local function receive(line)
 		return
 	end
 	s.pending = false
+	stop_timer()
+	if s.spinner then
+		api.nvim_buf_del_extmark(s.buf, ns, s.spinner)
+	end
 	if r.error then
 		warn(r.error)
 		return
@@ -249,6 +281,8 @@ local function request(s)
 	if not pcall(vim.fn.chansend, job, payload .. "\n") then
 		M.dismiss()
 		warn("cannot contact engine")
+	elseif opts.spinner then
+		start_spinner(s)
 	end
 end
 
@@ -328,6 +362,7 @@ function M.setup(config)
 		provider = "ollama",
 		binary = "autopilot-nvim",
 		debounce_ms = 350,
+		spinner = false,
 		models_by_filetype = {},
 		allow_sensitive_files = false,
 		extra_sensitive_patterns = {},
