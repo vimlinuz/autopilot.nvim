@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+snapshot=$(mktemp -d)
+trap 'rm -rf "$snapshot"' EXIT
+git diff --cached --name-only --diff-filter=ACMR -z > "$snapshot/paths"
+files=()
+while IFS= read -r -d '' path; do
+    [[ -f $path && ! -L $path ]] || continue
+    files+=("./$path")
+done < "$snapshot/paths"
+rm "$snapshot/paths"
+
+if (( ${#files[@]} )); then
+    if ! git --literal-pathspecs diff --quiet -- "${files[@]}"; then
+        echo "Staged files contain unstaged edits. Stage or stash those edits before formatting." >&2
+        exit 1
+    fi
+    nix fmt -- "${files[@]}"
+    git --literal-pathspecs add -- "${files[@]}"
+fi
+
+# Run lint on the index so unrelated working tree changes cannot affect it.
+git checkout-index --all --prefix="$snapshot/"
+nix develop -c bash -ec '
+    cd "$1"
+    cargo clippy --locked --all-targets --all-features -- -D warnings
+    luacheck lua tests
+    ruff check tests
+    statix check
+    deadnix --fail .
+' bash "$snapshot"
