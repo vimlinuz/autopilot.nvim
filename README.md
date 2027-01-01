@@ -28,7 +28,7 @@ require("autopilot").setup({
 
 In an empty Lua buffer, type `local function double(x)`, press Enter and pause. Review the gray suggestion. Use Alt-w for the next whitespace-delimited word, Alt-l through the next newline, Alt-a for everything remaining or Alt-e to dismiss. Escape clears the preview. Actual output depends on the model.
 
-Ollama uses [native chat](https://docs.ollama.com/api/chat) at `http://127.0.0.1:11434/api/chat` without credentials, proxies or cloud fallback. Tags containing `cloud` are rejected. Use a trusted local daemon with locally stored weights. The plugin cannot control upstream routing by a server. If unavailable, check the service and port. A 404 usually means the exact model tag needs to be pulled.
+By default, Ollama uses [native chat](https://docs.ollama.com/api/chat) at `http://127.0.0.1:11434/api/chat` without credentials, proxies or cloud fallback. Tags containing `cloud` are rejected. Use a trusted local daemon with locally stored weights. The plugin cannot control upstream routing by a server. If unavailable, check the service and port. A 404 usually means the exact model tag needs to be pulled.
 
 Autopilot sends `"think": false` with every Ollama request to keep inline completions fast. No extra Neovim configuration is needed. If a model produces only thinking output and leaves `message.content` empty, Autopilot reports `Missing or oversized completion`. To check how your model responds with thinking disabled, run `ollama run hence-mini --think=false` using your installed model tag.
 
@@ -48,7 +48,39 @@ require("autopilot").setup({
 })
 ```
 
-Autopilot chooses the model for each request. In this example, Python and other unlisted filetypes use `qwen2.5-coder:7b`. Markdown buffers always ask for a short continuation in the surrounding style. For code, Autopilot includes the Neovim filetype in the prompt and removes a surrounding triple-backtick code fence from the reply. Markdown replies retain their fences. The provider stays the same.
+Autopilot chooses the model for each request. In this example, Python and other unlisted filetypes use `qwen2.5-coder:7b`. In chat mode, Markdown buffers ask for a short continuation in the surrounding style. For code, Autopilot includes the Neovim filetype in the prompt and removes a surrounding triple-backtick code fence from the reply. Markdown replies retain their fences. The provider stays the same.
+
+## Choosing a completion mode
+
+Both modes show inline suggestions in Neovim. Set `mode` in `setup()` or in a filetype override.
+
+| Mode | Providers | How it works |
+| --- | --- | --- |
+| `"chat"` (default) | All | Autopilot marks the cursor in the surrounding text and asks the model to return only the insertion. This works well for prose and models that follow instructions. |
+| `"fim"` (fill-in-the-middle) | Ollama | The model receives the text on each side of the cursor separately. Try this for code if chat suggestions repeat what you already typed. |
+
+### Fill-in-the-middle completion with Ollama
+
+Use `mode = "fim"` with an Ollama model whose template supports a suffix. For example, run `ollama show qwen2.5-coder:7b --template` and look for `.Suffix` and FIM tokens. Update both the Lua plugin and the engine binary before enabling FIM.
+
+This example uses FIM for code and keeps Markdown on chat.
+
+```lua
+require("autopilot").setup({
+  provider = "ollama",
+  model = "qwen2.5-coder:7b",
+  mode = "fim",
+  models_by_filetype = {
+    markdown = { provider = "ollama", model = "hence-mini", mode = "chat" },
+  },
+})
+```
+
+Chat remains the default. String overrides inherit the top-level mode, so use a table for Markdown as shown above. Table overrides and sensitive-file model pins default to chat. To enable FIM only for Rust, omit the top-level mode and add `rust = { provider = "ollama", model = "qwen2.5-coder:7b", mode = "fim" }` under `models_by_filetype`.
+
+FIM sends the text before and after the cursor separately as `prompt` and `suffix` to local Ollama at `/api/generate`. It skips chat instructions. At the end of a buffer, Autopilot supplies a newline as the suffix to activate Qwen's FIM template. This newline is only part of the request.
+
+With `qwen2.5-coder:7b`, typing `fn hello(name: |)` with the cursor at `|` can yield just `&str`. When the next character is `)`, `]` or `}`, Autopilot asks Ollama to stop at that character. This can shorten suggestions containing nested delimiters. FIM limits each response to 64 tokens and does not guarantee a perfect insertion.
 
 ## Multiple buffers and Neovim sessions
 
@@ -104,7 +136,7 @@ require("autopilot").setup({
 })
 ```
 
-Set `spinner = true` to show a small animated spinner at the end of the current line while waiting for a completion. It appears after 100 ms to avoid flashing on fast replies and disappears when the request finishes or is cancelled. The spinner uses the `AutopilotSpinner` highlight group (linked to `Special` by default) and blends with `cursorline`. Set `spinner = false` or omit it to keep it off.
+Set `spinner = true` to show a three-dot animation after the current line and its diagnostics while waiting for a completion. It appears after 180 ms to avoid flashing on fast replies and disappears when the request finishes or is cancelled. The spinner uses the `AutopilotSpinner` highlight group (linked to `Special` by default) and blends with `cursorline`. Set `spinner = false` or omit it to keep it off.
 
 Set any mapping to `false` to disable it. Existing mappings visible during setup take precedence. Run `:lua require("autopilot").stop()` to disable the plugin or call setup again to switch providers.
 

@@ -64,11 +64,10 @@ local function valid(s)
 		and vim.deep_equal(api.nvim_win_get_cursor(0), s.pos)
 end
 
-local frames = { "⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏" }
+local frames = { "●··", "•●·", "·•●", "··●", "·●•", "●•·" }
 
 local function start_spinner(s)
 	local frame = 1
-	local at_end = s.pos[2] == #api.nvim_get_current_line()
 	local function tick()
 		if current ~= s or not s.pending then
 			return
@@ -80,14 +79,15 @@ local function start_spinner(s)
 		end
 		s.spinner = api.nvim_buf_set_extmark(s.buf, ns, s.pos[1] - 1, s.pos[2], {
 			id = s.spinner,
-			virt_text = { { frames[frame], "AutopilotSpinner" } },
-			virt_text_pos = at_end and "inline" or "eol",
+			virt_text = { { " " .. frames[frame], "AutopilotSpinner" } },
+			virt_text_pos = "eol",
+			priority = 500,
 			hl_mode = "combine",
 		})
 		frame = frame % #frames + 1
-		timer = vim.defer_fn(tick, 100)
+		timer = vim.defer_fn(tick, 130)
 	end
-	timer = vim.defer_fn(tick, 100)
+	timer = vim.defer_fn(tick, 180)
 end
 
 local function show(s, text)
@@ -122,7 +122,9 @@ local function receive(line)
 		return
 	end
 	last_error = nil
-	show(s, r.text)
+	if r.text ~= "" then
+		show(s, r.text)
+	end
 end
 
 local function start()
@@ -269,6 +271,7 @@ local function request(s)
 		id = s.id,
 		provider = provider,
 		model = model,
+		mode = route.mode or "chat",
 		filetype = s.filetype,
 		endpoint = provider == "custom" and route.endpoint or nil,
 		key = key,
@@ -358,6 +361,11 @@ function M.stop()
 	bindings = {}
 end
 
+local function validate_mode(route)
+	assert(route.mode == nil or route.mode == "chat" or route.mode == "fim", "Expected mode 'chat' or 'fim'")
+	assert(route.mode ~= "fim" or route.provider == "ollama", "FIM requires Ollama")
+end
+
 function M.setup(config)
 	M.stop()
 	opts = vim.tbl_deep_extend("force", {
@@ -400,6 +408,7 @@ function M.setup(config)
 			end
 		end
 	end
+	validate_mode(opts)
 	for ft, override in pairs(opts.models_by_filetype) do
 		if type(override) ~= "string" then
 			local message = "Invalid models_by_filetype entry for " .. tostring(ft)
@@ -408,6 +417,7 @@ function M.setup(config)
 				message
 			)
 			assert(override.provider == "ollama" or keys[override.provider], message .. ": unknown provider")
+			validate_mode(override)
 			if override.provider == "custom" then
 				assert(
 					type(override.endpoint) == "string" and override.endpoint:find("%S"),

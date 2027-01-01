@@ -20,6 +20,12 @@ struct Request {
 
 fn prepare(input: &Value) -> Result<Request> {
     let provider = input["provider"].as_str().unwrap_or_default();
+    let fim = match input.get("mode").and_then(Value::as_str).unwrap_or("chat") {
+        "chat" => false,
+        "fim" if provider == "ollama" => true,
+        "fim" => return Err("FIM requires Ollama"),
+        _ => return Err("Unknown completion mode"),
+    };
     let model = input["model"]
         .as_str()
         .filter(|s| !s.trim().is_empty())
@@ -54,8 +60,26 @@ fn prepare(input: &Value) -> Result<Request> {
             }
             body["stream"] = json!(false);
             body["think"] = json!(false);
-            pointer = "/message/content";
-            "http://127.0.0.1:11434/api/chat".into()
+            if fim {
+                // Ollama templates such as Qwen's select FIM only for a nonempty suffix.
+                let suffix = input["suffix"]
+                    .as_str()
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or("\n");
+                body = json!({
+                    "model": model, "prompt": input["prefix"].as_str().unwrap_or_default(),
+                    "suffix": suffix, "stream": false, "think": false,
+                    "options": {"temperature": 0, "num_predict": 64}
+                });
+                if let Some(close @ (')' | ']' | '}')) = suffix.chars().next() {
+                    body["options"]["stop"] = json!([close]);
+                }
+                pointer = "/response";
+                "http://127.0.0.1:11434/api/generate".into()
+            } else {
+                pointer = "/message/content";
+                "http://127.0.0.1:11434/api/chat".into()
+            }
         }
         "anthropic" => {
             headers.push(format!("x-api-key: {key}"));
@@ -210,6 +234,9 @@ impl Request {
             _ => return Err("Provider rejected request. Check model and endpoint"),
         }
         let v: Value = serde_json::from_str(data).map_err(|_| "Invalid provider JSON")?;
+        if self.pointer == "/response" && v["response"] == "" {
+            return Ok(String::new());
+        }
         v.pointer(self.pointer)
             .and_then(Value::as_str)
             .filter(|s| !s.is_empty() && s.len() <= 16384 && !s.contains('\0'))

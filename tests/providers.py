@@ -36,6 +36,8 @@ class Handler(BaseHTTPRequestHandler):
         part = {"text": "hello"}
         if self.path.endswith("/api/chat"):
             result = {"message": message}
+        elif self.path.endswith("/api/generate"):
+            result = {"response": "" if model == "empty" else "&str"}
         elif self.path.endswith("/messages"):
             result = {"content": [part]}
         elif self.path.endswith(":generateContent"):
@@ -79,7 +81,7 @@ os.execv('{shutil.which("curl")}', ['curl',*args])
     )
     seq = 0
 
-    def send(provider, model="demo", key="synthetic", filetype="rust"):
+    def send(provider, model="demo", key="synthetic", filetype="rust", **options):
         nonlocal seq
         seq += 1
         print(
@@ -93,6 +95,7 @@ os.execv('{shutil.which("curl")}', ['curl',*args])
                     "endpoint": base + "/chat?synthetic",
                     "prefix": 'synthetic "x"\n',
                     "suffix": "end",
+                    **options,
                 }
             ),
             file=proc.stdin,
@@ -143,6 +146,19 @@ os.execv('{shutil.which("curl")}', ['curl',*args])
         if provider != "ollama":
             send(provider, key="")
             assert "key" in read()["error"]
+    send("ollama", mode="fim", prefix="fn hello(name: ", suffix=")")
+    assert read()["text"] == "&str"
+    url, headers, data = requests[-1]
+    assert url == "/127.0.0.1:11434/api/generate"
+    assert "Authorization" not in headers and "messages" not in data
+    assert data["prompt"] == "fn hello(name: " and data["suffix"] == ")"
+    assert data["options"]["stop"] == [")"]
+    send("ollama", "empty", mode="fim", suffix="")
+    assert read()["text"] == ""
+    assert requests[-1][2]["suffix"] == "\n"
+    assert "stop" not in requests[-1][2]["options"]
+    send("openai", mode="fim")
+    assert "Ollama" in read()["error"]
     send("ollama", "fenced")
     assert read()["text"] == "    fn demo() {}"
     send("ollama", "fenced", filetype="markdown")
@@ -166,7 +182,7 @@ os.execv('{shutil.which("curl")}', ['curl',*args])
     send("openai", "slow")
     print(json.dumps({"cancel": seq - 1}), file=proc.stdin, flush=True)
     assert read()["text"] == "hello"
-    assert len(requests) == 15
+    assert len(requests) == 17
     proc.stdin.close()
     assert proc.wait(timeout=3) == 0
 

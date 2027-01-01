@@ -17,7 +17,7 @@ local config = {
 	models_by_filetype = {
 		markdown = "writer",
 		python = { provider = "openai", model = "cloud" },
-		rust = { provider = "ollama", model = "local" },
+		rust = { provider = "ollama", model = "local", mode = "fim" },
 		nix = {
 			provider = "custom",
 			model = "other",
@@ -30,6 +30,7 @@ local config = {
 	debounce_ms = 30,
 	mappings = { accept = "<F6>", word = "<F7>", line = "<F8>" },
 }
+assert(not pcall(ap.setup, { provider = "openai", mode = "fim" }))
 ap.setup(config)
 ap.setup(config)
 local function marks()
@@ -62,6 +63,7 @@ local function test_editor()
 	rawset(functions, "chansend", send)
 	assert(#requests == 3, vim.inspect(requests))
 	local cloud, local_model, custom = unpack(requests)
+	assert(local_model.mode == "fim" and cloud.mode == "chat" and custom.mode == "chat")
 	assert(cloud.provider == "openai" and cloud.model == "cloud" and cloud.key == "openai-key" and not cloud.endpoint)
 	assert(
 		local_model.provider == "ollama"
@@ -79,8 +81,10 @@ local function test_editor()
 	keys("<C-u>slow")
 	later(280, function()
 		local spinner = marks()
-		assert(#spinner == 1 and spinner[1][4].virt_text_pos == "inline", vim.inspect(spinner))
+		assert(#spinner == 1 and spinner[1][4].virt_text_pos == "eol", vim.inspect(spinner))
 		assert(spinner[1][4].hl_mode == "combine")
+		local dots = spinner[1][4].virt_text[1]
+		assert(vim.fn.strdisplaywidth(dots[1]) == 4 and dots[2] == "AutopilotSpinner")
 		assert(api.nvim_get_current_line() == "slow")
 		api.nvim_set_option_value("filetype", "rust", { buf = 0 })
 		keys("<C-u>pub fn ")
