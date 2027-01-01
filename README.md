@@ -1,17 +1,44 @@
 # autopilot.nvim
 
-Inline AI code completion for Neovim. A Lua frontend previews edits and a persistent Rust process runs one cancellable HTTP request at a time. Nothing starts until you call `setup` and enter Insert mode.
+Inline AI completions for Neovim 0.10+. Use local Ollama models or an API provider, choose a different model for each filetype, and accept suggestions by word, line, or in full.
+
+**[Install](#install) · [Quick start](#try-a-local-model) · [Keymaps](#keymaps) · [Settings](#configuration) · [Troubleshooting](#troubleshooting)**
+
+## Find a guide
+
+| I want to…                                         | Go to                                                                                                                                                          |
+| -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Use Qwen for code and a writing model for Markdown | [Models by filetype](#choose-a-model-by-filetype)                                                                                                              |
+| Connect an API or mix local and cloud models       | [Providers and keys](#choose-a-provider) · [Providers by filetype](#choose-a-provider-by-filetype) · [Custom endpoint](#custom-endpoint)                       |
+| Control what the model sees                        | [Context window](#context-window) · [Privacy and limits](#privacy-and-limits)                                                                                  |
+| Keep secrets local                                 | [Blocked files](#sensitive-files) · [Allow one file](#allow-one-sensitive-file-with-a-local-model) · [Use Ollama for all](#use-ollama-for-all-sensitive-files) |
+| Tune inline suggestions                            | [Auto, chat and FIM](#choosing-a-completion-mode) · [Spinner](#spinner) · [Keymaps](#keymaps)                                                                  |
+| Understand how requests work                       | [Buffers and sessions](#multiple-buffers-and-neovim-sessions) · [Development and tests](#development-and-offline-demo)                                         |
 
 ## Install
 
-Use Neovim 0.10+ with inline virtual text support. Clone this repository into your plugin directory or add the checkout to your runtime path. From the checkout, build the engine with Nix:
+Install both the **Lua plugin** and the **Rust engine**. Add `vimlinuz/autopilot.nvim` through your plugin manager or clone the repository and add its directory to Neovim's runtime path.
+
+From the checkout, choose one way to install the engine.
+
+**With Nix**
 
 ```sh
 nix build
 export PATH="$PWD/result/bin:$PATH"
 ```
 
-Launch Neovim from that shell, install the binary with `nix profile install .`, or set `binary` to the absolute path of `result/bin/autopilot-nvim`. The Nix package includes curl on its search path. Alternatively, use Rust 1.88+ and `cargo install --locked --path .` with curl 8.4+ and Cargo's bin directory on PATH. The Lua module and engine must both be installed.
+Launch Neovim from that shell. For a persistent installation, use `nix profile install .`. The Nix package includes curl on its search path.
+
+**With Cargo** (Rust 1.88+ and curl 8.4+)
+
+```sh
+cargo install --locked --path .
+```
+
+Check that Neovim can find the engine with `:echo exepath('autopilot-nvim')`. If the result is empty, set `binary` in your setup to the absolute path of the executable.
+
+> **Privacy:** Entering Insert mode can send unsaved text to your selected provider. Autopilot [blocks common sensitive filenames](#sensitive-files) by default. It cannot detect secrets inside ordinary files.
 
 ## Try a local model
 
@@ -26,11 +53,51 @@ require("autopilot").setup({
 })
 ```
 
-In an empty Lua buffer, type `local function double(x)`, press Enter and pause. Review the gray suggestion. Use Alt-w for the next whitespace-delimited word, Alt-l through the next newline, Alt-a for everything remaining or Alt-e to dismiss. Escape clears the preview. Actual output depends on the model.
+In a Lua buffer, type `local function double(x)`, press Enter and pause. Review the inline suggestion and press **Alt-a** to accept it. [No suggestion?](#troubleshooting)
 
-Autopilot connects to Ollama at `http://127.0.0.1:11434` without credentials, proxies or cloud fallback. Tags containing `cloud` are rejected. Use a trusted local daemon with locally stored weights. The plugin cannot control upstream routing by a server. If unavailable, check the service and port. A 404 usually means the exact model tag needs to be pulled.
+Prefer an API? Skip Ollama and [configure a provider](#choose-a-provider).
 
-Autopilot sends `"think": false` with every Ollama completion request to keep inline completions fast. No extra Neovim configuration is needed. If a model produces only thinking output and leaves `message.content` empty, Autopilot reports `Missing or oversized completion`. To check how your model responds with thinking disabled, run `ollama run hence-mini --think=false` using your installed model tag.
+## Keymaps
+
+| Insert mode | Mapping   | Action                                  |
+| ----------- | --------- | --------------------------------------- |
+| Alt-a       | `accept`  | Accept the remaining suggestion         |
+| Alt-w       | `word`    | Accept through the next word            |
+| Alt-l       | `line`    | Accept through the next newline         |
+| Alt-e       | `dismiss` | Dismiss the suggestion                  |
+| Esc         | —         | Leave Insert mode and clear the preview |
+
+To change a shortcut or disable one, add `mappings = { accept = "<C-y>", word = false }` inside your existing `setup()` table. Existing mappings visible during setup take precedence.
+
+## Configuration
+
+Call `setup()` once with the settings you need. Each full example below is an alternative configuration. Combine the relevant fields in one table.
+
+| Option                     | Default                                             | Purpose                                                                                         |
+| -------------------------- | --------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `provider`                 | `"ollama"`                                          | [Choose a provider](#choose-a-provider)                                                         |
+| `model`                    | Required for the default route                      | Model tag or API model ID                                                                       |
+| `models_by_filetype`       | `{}`                                                | [Override the model](#choose-a-model-by-filetype) or [provider](#choose-a-provider-by-filetype) |
+| `mode`                     | `"auto"`                                            | [Choose between FIM and chat](#choosing-a-completion-mode)                                      |
+| `context_window`           | `4096`                                              | [Characters around the cursor](#context-window)                                                 |
+| `context_ratio`            | `0.75`                                              | Share reserved for text before the cursor                                                       |
+| `debounce_ms`              | `350`                                               | Wait after typing or moving before requesting a completion                                      |
+| `spinner`                  | `false`                                             | [Animate pending requests](#spinner)                                                            |
+| `mappings`                 | [Default shortcuts](#keymaps)                       | Customize Insert mode keys                                                                      |
+| `exclude`                  | `gitcommit`, `gitrebase`, `dotenv`                  | Skip these filetypes                                                                            |
+| `allow_sensitive_files`    | `false`                                             | [Control sensitive file exceptions](#sensitive-files)                                           |
+| `extra_sensitive_patterns` | `{}`                                                | Additional filename or path globs to block                                                      |
+| `endpoint`                 | Unset                                               | [Custom provider URL](#custom-endpoint)                                                         |
+| `api_key`                  | [Provider environment variable](#choose-a-provider) | Optional key callback for API providers                                                         |
+| `binary`                   | `"autopilot-nvim"`                                  | Engine executable name or absolute path                                                         |
+
+To disable completion in the current buffer, run `:lua vim.b.autopilot_disable = true`. Set it to `false` to resume. To stop the plugin across buffers, run `:lua require("autopilot").stop()`. Call `setup()` again to restart it.
+
+### Spinner
+
+Set `spinner = true` to show a three-dot animation after the current line and its diagnostics while waiting for a completion. It appears after 180 ms to avoid flashing on fast replies and disappears when the request finishes or is cancelled. The spinner uses the `AutopilotSpinner` highlight group (linked to `Special` by default) and blends with `cursorline`. Set `spinner = false` or omit it to keep it off.
+
+[Back to top](#autopilotnvim)
 
 ## Choose a model by filetype
 
@@ -48,41 +115,83 @@ require("autopilot").setup({
 })
 ```
 
-Autopilot chooses the model for each request. In this example, Python and other unlisted filetypes use `qwen2.5-coder:7b`. In chat mode, Markdown buffers ask for a short continuation in the surrounding style. For code, Autopilot includes the Neovim filetype in the prompt and removes a surrounding triple-backtick code fence from the reply. Markdown replies retain their fences. The provider stays the same.
+Python and other unlisted filetypes use the default 7B model. String overrides change only the model. They inherit the provider, mode, context settings, endpoint and key callback.
 
-## Context window
+## Choose a provider by filetype
 
-By default, Autopilot sends up to **4,096 characters** from the current buffer in both chat and FIM modes. It reserves 3,072 before the cursor and 1,024 after it. If one side is shorter, the other gets the unused space. At the end of a file, all 4,096 characters can come from before the cursor.
+Use a string to change only the model. Use a table with both `provider` and `model` to select a different service.
 
 ```lua
 require("autopilot").setup({
   provider = "ollama",
   model = "qwen2.5-coder:7b",
-  context_window = 4096, -- default
-  context_ratio = 0.75,  -- default share before the cursor
   models_by_filetype = {
-    markdown = {
-      provider = "ollama",
-      model = "hence-mini",
-      context_window = 8192,
+    markdown = "hence-mini",
+    python = { provider = "openai", model = "gpt-4.1-mini" },
+    rust = {
+      provider = "custom",
+      model = "local-model",
+      endpoint = "http://127.0.0.1:8080/v1/chat/completions",
+      api_key = function() return vim.env.RUST_SERVER_KEY end,
     },
   },
 })
 ```
 
-Each filetype inherits any omitted context settings. Set `context_window` to a positive integer and `context_ratio` to a number from 0 to 1. A ratio of `0.5` splits the budget evenly. Smaller windows can reduce prompt processing time. Larger windows may include more distant definitions or private text.
+**Python buffers in this example send surrounding text to OpenAI**, including unsaved edits. Markdown uses the default Ollama provider with `hence-mini`. Rust uses the specified OpenAI-compatible server. Unlisted filetypes use the default provider and model. A failed request never falls back to another provider.
 
-The budget counts Unicode code points, including newlines. It excludes chat instructions and does not change the model's token limit. Autopilot keeps the text closest to the cursor, even on very long lines.
+String overrides inherit the default endpoint and key callback. Table overrides use the selected provider's [environment variable](#choose-a-provider) unless you supply an `api_key(provider)` callback in that table. They never inherit the top-level callback or endpoint. Each `custom` table requires its own `endpoint`. Ollama always skips key lookup.
+
+## Choose a provider
+
+Set a default provider and an explicit model supported by your account. For example, with `OPENAI_API_KEY` already in Neovim's environment:
+
+```lua
+require("autopilot").setup({
+  provider = "openai",
+  model = "gpt-4.1-mini",
+})
+```
+
+Ollama uses the local server and needs no API key. For API providers, make the matching environment variable available to Neovim.
+
+| Provider and protocol                                                                    | Key environment variable | Model selection                   |
+| ---------------------------------------------------------------------------------------- | ------------------------ | --------------------------------- |
+| [openai](https://platform.openai.com/docs/api-reference/chat/create)                     | OPENAI_API_KEY           | Chat Completions model ID         |
+| [groq](https://console.groq.com/docs/api-reference)                                      | GROQ_API_KEY             | Groq chat model ID                |
+| [openrouter](https://openrouter.ai/docs/api/api-reference/chat/create-a-chat-completion) | OPENROUTER_API_KEY       | vendor/model                      |
+| [anthropic](https://platform.claude.com/docs/en/api/messages/create)                     | ANTHROPIC_API_KEY        | Claude Messages model ID          |
+| [gemini](https://ai.google.dev/api/generate-content)                                     | GEMINI_API_KEY           | Bare generateContent model ID     |
+| custom                                                                                   | AUTOPILOT_API_KEY        | OpenAI-compatible server model ID |
+
+### Custom endpoint
+
+Only `custom` accepts a full endpoint. Use HTTPS or HTTP on 127.0.0.1 with an explicit port. A synchronous callback can replace the selected provider's environment lookup. Return only that provider's key.
+
+```lua
+require("autopilot").setup({
+  provider = "custom",
+  endpoint = "http://127.0.0.1:8080/v1/chat/completions",
+  model = "local-model",
+  api_key = function(provider)
+    if provider == "custom" then return vim.env.MY_SERVER_KEY end
+  end,
+})
+```
+
+[Back to top](#autopilotnvim)
 
 ## Choosing a completion mode
 
-Both modes show inline suggestions in Neovim. Set `mode` in `setup()` or in a filetype override.
+All three settings show inline suggestions. Set `mode` in `setup()` or in a filetype override.
 
-| Mode | Providers | How it works |
-| --- | --- | --- |
-| `"chat"` | All | Autopilot marks the cursor in the surrounding text and asks the model to return only the insertion. This works well for prose and models that follow instructions. |
-| `"auto"` (default) | All | Use FIM when local Ollama reports the `insert` capability. Otherwise use chat with the same provider and model. |
-| `"fim"` (fill-in-the-middle) | Ollama | The model receives the text on each side of the cursor separately. Try this for code if chat suggestions repeat what you already typed. |
+| Mode                         | Providers | How it works                                                                                                                                                       |
+| ---------------------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `"chat"`                     | All       | Autopilot marks the cursor in the surrounding text and asks the model to return only the insertion. This works well for prose and models that follow instructions. |
+| `"auto"` (default)           | All       | Use FIM when local Ollama reports the `insert` capability. Otherwise use chat with the same provider and model.                                                    |
+| `"fim"` (fill-in-the-middle) | Ollama    | The model receives the text on each side of the cursor separately. Try this for code if chat suggestions repeat what you already typed.                            |
+
+In chat mode, Autopilot asks for a Markdown continuation in the surrounding style or includes the filetype in a code prompt. It strips a surrounding triple-backtick fence from code suggestions and preserves fences in Markdown.
 
 ### Automatic mode selection
 
@@ -124,85 +233,31 @@ FIM sends the text before and after the cursor separately as `prompt` and `suffi
 
 With `qwen2.5-coder:7b`, typing `fn hello(name: |)` with the cursor at `|` can yield just `&str`. When the next character is `)`, `]` or `}`, Autopilot asks Ollama to stop at that character. This can shorten suggestions containing nested delimiters. FIM limits each response to 64 tokens and does not guarantee a perfect insertion.
 
-## Multiple buffers and Neovim sessions
+## Context window
 
-Within one Neovim process, all buffers share one Autopilot engine. Switching from one README to another cancels the pending request for the previous buffer. Both use `hence-mini` with the configuration above.
-
-Each separate Neovim process starts its own engine on the first completion request. Both engines use the same local Ollama server. Closing one editor or cancelling its request leaves the other editor's request alone.
-
-Ollama can reuse a loaded model across sessions. If one editor requests Markdown and the other requests Python, Ollama may keep both models loaded if memory permits. Simultaneous requests can run in parallel or wait in a queue, depending on [Ollama's concurrency settings](https://docs.ollama.com/faq#how-does-ollama-handle-concurrent-requests). Run `ollama ps` to see which models are loaded.
-
-## Choose a provider by filetype
-
-Use a string to change only the model. Use a table with both `provider` and `model` to select a different service.
+By default, Autopilot sends up to **4,096 characters** from the current buffer in both chat and FIM modes. It reserves 3,072 before the cursor and 1,024 after it. If one side is shorter, the other gets the unused space. At the end of a file, all 4,096 characters can come from before the cursor.
 
 ```lua
 require("autopilot").setup({
   provider = "ollama",
   model = "qwen2.5-coder:7b",
+  context_window = 4096, -- default
+  context_ratio = 0.75,  -- default share before the cursor
   models_by_filetype = {
-    markdown = "hence-mini",
-    python = { provider = "openai", model = "gpt-4.1-mini" },
-    rust = {
-      provider = "custom",
-      model = "local-model",
-      endpoint = "http://127.0.0.1:8080/v1/chat/completions",
-      api_key = function() return vim.env.RUST_SERVER_KEY end,
+    markdown = {
+      provider = "ollama",
+      model = "hence-mini",
+      context_window = 8192,
     },
   },
 })
 ```
 
-**Python buffers in this example send surrounding text to OpenAI**, including unsaved edits. Markdown uses the default Ollama provider with `hence-mini`. Rust uses the specified OpenAI-compatible server. Unlisted filetypes use the default provider and model. A failed request never falls back to another provider.
+Each filetype inherits any omitted context settings. Set `context_window` to a positive integer and `context_ratio` to a number from 0 to 1. A ratio of `0.5` splits the budget evenly. Smaller windows can reduce prompt processing time. Larger windows may include more distant definitions or private text.
 
-String overrides inherit the default endpoint and key callback. Table overrides use the selected provider's [environment variable](#choose-a-provider) unless you supply an `api_key(provider)` callback in that table. They never inherit the top-level callback or endpoint. Each `custom` table requires its own `endpoint`. Ollama always skips key lookup.
+The budget counts Unicode code points, including newlines. It excludes chat instructions and does not change the model's token limit. Autopilot keeps the text closest to the cursor, even on very long lines.
 
-## Choose a provider
-
-Set a default provider and an explicit model supported by your account. For example, with `OPENAI_API_KEY` already in Neovim's environment:
-
-```lua
-require("autopilot").setup({
-  provider = "openai",
-  model = "gpt-4.1-mini",
-  binary = "autopilot-nvim",
-  debounce_ms = 350,
-  spinner = false,
-  exclude = { "gitcommit", "gitrebase", "dotenv" },
-  mappings = {
-    accept = "<M-a>",
-    word = "<M-w>",
-    line = "<M-l>",
-    dismiss = "<M-e>",
-  },
-})
-```
-
-Set `spinner = true` to show a three-dot animation after the current line and its diagnostics while waiting for a completion. It appears after 180 ms to avoid flashing on fast replies and disappears when the request finishes or is cancelled. The spinner uses the `AutopilotSpinner` highlight group (linked to `Special` by default) and blends with `cursorline`. Set `spinner = false` or omit it to keep it off.
-
-Set any mapping to `false` to disable it. Existing mappings visible during setup take precedence. Run `:lua require("autopilot").stop()` to disable the plugin or call setup again to switch providers.
-
-| Provider and protocol                                                                    | Key environment variable | Model selection                   |
-| ---------------------------------------------------------------------------------------- | ------------------------ | --------------------------------- |
-| [openai](https://platform.openai.com/docs/api-reference/chat/create)                     | OPENAI_API_KEY           | Chat Completions model ID         |
-| [groq](https://console.groq.com/docs/api-reference)                                      | GROQ_API_KEY             | Groq chat model ID                |
-| [openrouter](https://openrouter.ai/docs/api/api-reference/chat/create-a-chat-completion) | OPENROUTER_API_KEY       | vendor/model                      |
-| [anthropic](https://platform.claude.com/docs/en/api/messages/create)                     | ANTHROPIC_API_KEY        | Claude Messages model ID          |
-| [gemini](https://ai.google.dev/api/generate-content)                                     | GEMINI_API_KEY           | Bare generateContent model ID     |
-| custom                                                                                   | AUTOPILOT_API_KEY        | OpenAI-compatible server model ID |
-
-Only `custom` accepts a full endpoint. Use HTTPS or HTTP on 127.0.0.1 with an explicit port. A synchronous callback can replace the selected provider's environment lookup. Return only that provider's key.
-
-```lua
-require("autopilot").setup({
-  provider = "custom",
-  endpoint = "http://127.0.0.1:8080/v1/chat/completions",
-  model = "local-model",
-  api_key = function(provider)
-    if provider == "custom" then return vim.env.MY_SERVER_KEY end
-  end,
-})
-```
+[Back to top](#autopilotnvim)
 
 ## Sensitive files
 
@@ -212,6 +267,23 @@ Autopilot checks the buffer path before collecting completion text. By default, 
 .env  .env.*  *.pem  *.key  *.p12  *.pfx  id_rsa  id_ed25519
 credentials.json  secrets.json  secrets.yaml  secrets.yml
 .netrc  .npmrc  .git-credentials  *.tfvars
+```
+
+Filetype exclusions take precedence. In particular, allowing a filename alone does not enable the `dotenv` filetype. See [how to enable dotenv with Ollama](#use-ollama-for-all-sensitive-files).
+
+### Allow one sensitive file with a local model
+
+This example uses OpenAI for ordinary files. Only the project's `config/credentials.json` gets a local exception. Other files named `credentials.json` stay blocked.
+
+```lua
+require("autopilot").setup({
+  provider = "openai",
+  model = "gpt-4.1-mini",
+  extra_sensitive_patterns = { "private/**", "*.secret" },
+  allow_sensitive_files = {
+    { path = "config/credentials.json", ollama_model = "qwen2.5-coder:7b" },
+  },
+})
 ```
 
 ### Use Ollama for all sensitive files
@@ -241,20 +313,7 @@ Here, `.env.production` uses 7B while `.env` uses 3B. Optional overrides match s
 
 Filetype exclusions still win. The example removes the default `dotenv` exclusion and routes that filetype to Ollama even when the filename does not match a blocking pattern. Local completion shares text with the Ollama process. Use a trusted local server and locally installed models.
 
-### Allow one sensitive file with a local model
-
-This example uses OpenAI for ordinary files. Only the project's `config/credentials.json` gets a local exception. Other files named `credentials.json` stay blocked.
-
-```lua
-require("autopilot").setup({
-  provider = "openai",
-  model = "gpt-4.1-mini",
-  extra_sensitive_patterns = { "private/**", "*.secret" },
-  allow_sensitive_files = {
-    { path = "config/credentials.json", ollama_model = "qwen2.5-coder:7b" },
-  },
-})
-```
+### Matching rules and exceptions
 
 - An `ollama_model` entry overrides filetype and default providers. If Ollama fails, there is no cloud fallback.
 - A string exception such as `allow_sensitive_files = { ".env.example" }` uses normal provider selection, **which can send text to the cloud**. A local model entry takes priority over a matching string.
@@ -270,6 +329,36 @@ These rules check paths only. They cannot identify secrets in unnamed buffers or
 - The [context window](#context-window) limits the current buffer text sent per request. Paths and other buffers are omitted. Keys, URLs and prompts travel via stdin. Avoid credentials in URLs. The engine ignores curl configuration files, does not follow redirects and reports generic errors without response bodies.
 - Requests time out after 20 seconds. Cancellation stops local work and stale replies are discarded. A server may continue processing a request already received.
 - Non-streaming text only, with one suggestion up to 16 KiB. Chat models can repeat context or return Markdown. Review suggestions before accepting. Multiline previews use virtual lines and may differ from the final layout mid-line.
+
+[Back to top](#autopilotnvim)
+
+## Troubleshooting
+
+| Symptom                              | What to check                                                                                                                            |
+| ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| No suggestion appears                | Run `:echo exepath('autopilot-nvim')`, then `:messages`. Try a writable, ordinary buffer in Insert mode with the completion menu closed. |
+| Only one filetype fails              | Run `:set filetype?` and check `exclude`, `vim.b.autopilot_disable` and [blocked paths](#sensitive-files).                               |
+| Wrong model or provider              | Check the exact [filetype key](#choose-a-model-by-filetype) and any [sensitive-file override](#matching-rules-and-exceptions).           |
+| Ollama is unavailable or returns 404 | Run `ollama list`, start the service if needed, and verify the exact model tag.                                                          |
+| Code repeats what you typed          | Check [automatic FIM detection](#automatic-mode-selection). Restart Neovim if you replaced a model under the same tag.                   |
+| A shortcut does nothing              | Inspect the binding with `:verbose imap <M-a>` or the key you configured.                                                                |
+| Local completions are slow           | Try a smaller [context window](#context-window). Check loaded models with `ollama ps`.                                                   |
+
+### Ollama connection and empty responses
+
+Autopilot connects to Ollama at `http://127.0.0.1:11434` without credentials, proxies or cloud fallback. Tags containing `cloud` are rejected. Use a trusted local daemon with locally stored weights. The plugin cannot control upstream routing by a server. If unavailable, check the service and port. A 404 usually means the exact model tag needs to be pulled.
+
+Autopilot sends `"think": false` with every Ollama completion request to keep inline completions fast. No extra Neovim configuration is needed. If a model produces only thinking output and leaves `message.content` empty, Autopilot reports `Missing or oversized completion`. To check how your model responds with thinking disabled, run `ollama run hence-mini --think=false` using your installed model tag.
+
+## Multiple buffers and Neovim sessions
+
+Within one Neovim process, all buffers share one Autopilot engine. Switching from one README to another cancels the pending request for the previous buffer. Both use `hence-mini` in the [filetype example](#choose-a-model-by-filetype).
+
+Each separate Neovim process starts its own engine on the first completion request. Both engines use the same local Ollama server. Closing one editor or cancelling its request leaves the other editor's request alone.
+
+Ollama can reuse a loaded model across sessions. If one editor requests Markdown and the other requests Python, Ollama may keep both models loaded if memory permits. Simultaneous requests can run in parallel or wait in a queue, depending on [Ollama's concurrency settings](https://docs.ollama.com/faq#how-does-ollama-handle-concurrent-requests). Run `ollama ps` to see which models are loaded.
+
+[Back to top](#autopilotnvim)
 
 ## Development and offline demo
 
@@ -290,3 +379,5 @@ nix flake check
 ```
 
 The editor test demonstrates debouncing, exclusions, cancellation, multiline preview and staged acceptance against the Nix binary. The adapter tests route the Cargo binary's curl calls to a mock server. To restore project-local Codex skills from the tracked lock, run `nix develop -c skills install --frozen-lockfile`. Downloaded skill directories stay ignored.
+
+[Back to top](#autopilotnvim)
