@@ -1,3 +1,4 @@
+-- luacheck: globals vim.bo
 vim.opt.runtimepath:prepend(vim.fn.getcwd())
 local ap = require("autopilot")
 local api = vim.api
@@ -200,6 +201,7 @@ local function test_editor()
 		assert(vim.fn.strdisplaywidth(dots[1]) == 4 and dots[2] == "AutopilotSpinner")
 		assert(api.nvim_get_current_line() == "slow")
 		api.nvim_set_option_value("filetype", "rust", { buf = 0 })
+		vim.cmd("Autopilot model runtime-rust")
 		keys("<C-u>pub fn ")
 		later(150, function()
 			local m = marks()

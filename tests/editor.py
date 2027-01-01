@@ -65,7 +65,7 @@ with (
         len(seen) == 4
         and seen[2] == seen[3]
         and "cycle" in seen[2]
-        and models == ["writer", "demo", "demo", "demo"]
+        and models == ["writer", "runtime-rust", "demo", "demo"]
         and seen[0].startswith("Continue the Markdown document")
         and seen[1].startswith("Return only the missing code")
         and "Filetype: rust" in seen[1]

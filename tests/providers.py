@@ -311,8 +311,9 @@ os.execv('{shutil.which("curl")}', ['curl',*args])
     assert "local Ollama" in read()["error"] and len(requests) == 9
     send("ollama", "coder", mode="chat")
     assert read()["text"] == "hello"
-    send("ollama", "coder", mode="auto")
-    assert read()["text"] == "&str"
+    send("ollama", "coder", mode="auto", report_mode=True)
+    reply = read()
+    assert reply["text"] == "&str" and reply["mode"] == "fim" and reply["fim_supported"]
     for provider, mode in (
         ("ollama", "chat"),
         ("ollama", "fim"),

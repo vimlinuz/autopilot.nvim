@@ -8,10 +8,11 @@ Inline AI completions for Neovim 0.10+. Use local Ollama models or an API provid
 
 | I want to…                                         | Go to                                                                                                                                                          |
 | -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Switch models or inspect the active route          | [Model picker](docs/runtime.md#open-the-picker) · [Switch providers](docs/runtime.md#switch-providers) · [Runtime commands](docs/runtime.md)                   |
 | Use Qwen for code and a writing model for Markdown | [Models by filetype](#choose-a-model-by-filetype)                                                                                                              |
 | Connect an API or mix local and cloud models       | [Providers and keys](#choose-a-provider) · [Providers by filetype](#choose-a-provider-by-filetype) · [Custom endpoint](#custom-endpoint)                       |
-| Cycle through completions on demand | [Multiple suggestions and demo](docs/multiple-suggestions.md) |
-| Tune randomness, output length and stop sequences | [Generation options](docs/generation.md) |
+| Cycle through completions on demand                | [Multiple suggestions and demo](docs/multiple-suggestions.md)                                                                                                  |
+| Tune randomness, output length and stop sequences  | [Generation options](docs/generation.md)                                                                                                                       |
 | Control what the model sees                        | [Context window](#context-window) · [Privacy and limits](#privacy-and-limits)                                                                                  |
 | Keep secrets local                                 | [Blocked files](#sensitive-files) · [Allow one file](#allow-one-sensitive-file-with-a-local-model) · [Use Ollama for all](#use-ollama-for-all-sensitive-files) |
 | Tune inline suggestions                            | [Auto, chat and FIM](#choosing-a-completion-mode) · [Spinner](#spinner) · [Keymaps](#keymaps)                                                                  |
@@ -81,13 +82,14 @@ Call `setup()` once with the settings you need. Each full example below is an al
 | -------------------------- | -------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
 | `provider`                 | `"ollama"`                                                     | [Choose a provider](#choose-a-provider)                                                         |
 | `model`                    | Required for the default route                                 | Model tag or API model ID                                                                       |
+| `model_picker`             | `{ model_scope = "buffer" }`                                   | [Choose the default scope for model selection and reset](docs/runtime.md#choose-a-scope)        |
 | `models_by_filetype`       | `{}`                                                           | [Override the model](#choose-a-model-by-filetype) or [provider](#choose-a-provider-by-filetype) |
 | `mode`                     | `"auto"`                                                       | [Choose between FIM and chat](#choosing-a-completion-mode)                                      |
 | `chat`                     | `{ context_order = "prefix_first", include_examples = false }` | [Change chat context order and add examples](#chat-prompts)                                     |
 | `fim`                      | `{ language_hint = false, indentation_hint = false }`          | [Add language and indentation hints to FIM requests](#fim-hints)                                |
 | `stream`                   | `true`                                                         | [Show suggestions as they arrive](#streaming-completions)                                       |
-| `options` | Provider and mode defaults | [Generation parameters by provider and filetype](docs/generation.md) |
-| `n_completions`            | `1`                                                            | [Maximum cached suggestions at the cursor](#multiple-suggestions) |
+| `options`                  | Provider and mode defaults                                     | [Generation parameters by provider and filetype](docs/generation.md)                            |
+| `n_completions`            | `1`                                                            | [Maximum cached suggestions at the cursor](#multiple-suggestions)                               |
 | `context_window`           | `4096`                                                         | [Characters around the cursor](#context-window)                                                 |
 | `context_ratio`            | `0.75`                                                         | Share reserved for text before the cursor                                                       |
 | `debounce_ms`              | `350`                                                          | Wait after typing or moving before requesting a completion                                      |
@@ -562,6 +564,7 @@ nix develop -c statix check
 nix develop -c deadnix --fail .
 nix develop -c python tests/providers.py
 nix develop -c python tests/editor.py
+nix develop -c nvim --clean --headless -l tests/runtime.lua
 nix fmt
 nix flake check
 ```

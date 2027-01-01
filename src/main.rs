@@ -12,6 +12,7 @@ type Result<T> = std::result::Result<T, &'static str>;
 const UNAVAILABLE: &str = "Ollama unavailable. Start ollama serve and check the local model";
 
 struct Request {
+    report_mode: bool,
     stream: bool,
     url: String,
     body: Value,
@@ -106,6 +107,7 @@ fn prepare(input: &Value, modes: &HashMap<String, bool>) -> Result<Request> {
             Some(&supported) => supported,
             None => {
                 return Ok(Request {
+                    report_mode: false,
                     stream: false,
                     url: "http://127.0.0.1:11434/api/show".into(),
                     body: json!({"model":model}),
@@ -227,6 +229,7 @@ fn prepare(input: &Value, modes: &HashMap<String, bool>) -> Result<Request> {
         body["stream"] = json!(stream);
     }
     Ok(Request {
+        report_mode: local && input["report_mode"] == true,
         stream,
         url,
         body,
@@ -449,10 +452,20 @@ fn main() {
                             "Provider connection failed or timed out"
                         })
                     };
-                    let reply = match result {
+                    let mut reply = match result {
                         Ok(text) => json!({"id":id,"text":text}),
                         Err(error) => json!({"id":id,"error":error}),
                     };
+                    if r.report_mode {
+                        reply["mode"] = json!(if r.pointer == "/response" {
+                            "fim"
+                        } else {
+                            "chat"
+                        });
+                        if let Some(supported) = modes.get(r.body["model"].as_str().unwrap()) {
+                            reply["fim_supported"] = json!(supported);
+                        }
+                    }
                     println!("{reply}");
                     continue;
                 }

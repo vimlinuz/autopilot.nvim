@@ -1,0 +1,207 @@
+-- luacheck: globals vim.bo vim.system vim.fn
+vim.opt.runtimepath:prepend(vim.fn.getcwd())
+local ap = require("autopilot")
+local function check(pattern)
+	local output = vim.fn.execute("Autopilot status")
+	assert(output:match(pattern), output)
+end
+local function reject(command)
+	assert(not pcall(vim.cmd, command), command)
+end
+local config = {
+	model = "default",
+	models_by_filetype = {
+		markdown = "writer",
+		python = {
+			provider = "openai",
+			model = "api",
+			api_key = function()
+				return "test-secret"
+			end,
+		},
+	},
+}
+ap.setup(config)
+local source = vim.api.nvim_get_current_buf()
+local function choose(row)
+	assert(vim.bo.buftype == "nofile" and not vim.bo.modifiable)
+	vim.api.nvim_win_set_cursor(0, { row, 0 })
+	vim.fn.maparg("<CR>", "n", false, true).callback()
+end
+vim.bo.filetype = "markdown"
+check("Model%s+writer")
+vim.cmd("Autopilot model qwen2.5-coder:7b")
+vim.cmd("Autopilot mode fim")
+check("Mode%s+fim")
+reject("Autopilot provider openai demo")
+check("Provider%s+ollama")
+reject("Autopilot provider")
+reject("Autopilot provider openai")
+reject("Autopilot! provider openai demo")
+assert(not vim.tbl_contains(vim.fn.getcompletion("Autopilot ", "cmdline"), "provider"))
+vim.cmd("Autopilot reset")
+check("Model%s+writer")
+vim.cmd("Autopilot disable")
+check("Status%s+Disabled")
+vim.cmd("Autopilot toggle")
+check("Status%s+Enabled")
+local system = vim.system
+vim.system = function(args, _, done)
+	if args[#args] == "https://api.openai.com/v1/models" then
+		return done({ code = 0, stdout = '{"data":[{"id":"api"}]}' })
+	end
+	assert(args[#args] == "http://127.0.0.1:11434/api/tags")
+	done({ code = 0, stdout = '{"models":[{"name":"local"},{"name":"demo:cloud"}]}' })
+end
+for _, command in ipairs({ "Autopilot", "AutoPilot", "Autopilot model", "AutoPilot models", "Autopilot picker" }) do
+	reject(command)
+end
+vim.bo.filetype = "python"
+vim.cmd("Autopilot models")
+assert(vim.wait(500, function()
+	return vim.api.nvim_get_current_buf() ~= source
+end))
+assert(vim.api.nvim_buf_line_count(0) == 2 and vim.api.nvim_get_current_line():match("ollama.*local$"))
+assert(vim.api.nvim_buf_get_lines(0, 1, 2, false)[1]:match("openai.*api$"))
+choose(1)
+assert(vim.api.nvim_get_current_buf() == source)
+check("Model%s+local")
+reject("Autopilot reset")
+vim.cmd("Autopilot! reset")
+check("Model%s+api")
+check("Mode%s+chat %(auto%)")
+reject("Autopilot mode fim")
+vim.bo.filetype = "rust"
+vim.cmd("Autopilot model local")
+local confirm = vim.fn.confirm
+vim.fn.confirm = function()
+	return 2
+end
+local requests = 0
+vim.system = function(args, options, done)
+	assert(args[#args] == "https://api.openai.com/v1/models")
+	assert(options.stdin == "Authorization: Bearer test-secret\n")
+	assert(not table.concat(args, " "):find("test-secret", 1, true))
+	requests = requests + 1
+	done({ code = 0, stdout = '{"data":[{"id":"second"},{"id":"first"}]}' })
+end
+local function wait_models()
+	assert(vim.wait(500, function()
+		return vim.api.nvim_get_current_buf() ~= source
+	end))
+	assert(vim.api.nvim_get_current_line():match("first$"))
+end
+local remote = vim.system
+vim.system = function(args, options, done)
+	if args[#args]:match("/api/tags$") then
+		done({ code = 0, stdout = '{"models":[{"name":"first"}]}' })
+	else
+		remote(args, options, done)
+	end
+end
+vim.cmd("Autopilot models")
+wait_models()
+vim.fn.maparg("q", "n", false, true).callback()
+check("Model%s+local")
+vim.cmd("Autopilot models")
+wait_models()
+choose(2)
+check("Provider%s+openai")
+check("Model%s+first")
+vim.cmd("Autopilot models")
+wait_models()
+choose(3)
+check("Model%s+second")
+assert(requests == 3)
+vim.cmd("new")
+vim.bo.filetype = "rust"
+check("Model%s+default")
+vim.cmd("close")
+check("Model%s+second")
+vim.cmd("Autopilot reset")
+vim.cmd("Autopilot model local")
+for _, answer in ipairs({ 1, 2 }) do
+	vim.fn.confirm = function()
+		return answer
+	end
+	vim.cmd("Autopilot models")
+	wait_models()
+	assert(vim.api.nvim_buf_line_count(0) == 3)
+	assert(vim.api.nvim_get_current_line():match("ollama.*first"))
+	choose(2)
+	check(answer == 1 and "Model%s+local" or "Provider%s+openai")
+end
+vim.cmd("Autopilot reset")
+vim.cmd("Autopilot model local")
+local function pick(scope, row)
+	vim.cmd("Autopilot models" .. scope)
+	wait_models()
+	choose(row)
+end
+assert(vim.tbl_contains(vim.fn.getcompletion("Autopilot models ", "cmdline"), "filetype"))
+assert(vim.tbl_contains(vim.fn.getcompletion("Autopilot reset ", "cmdline"), "all"))
+reject("Autopilot models all")
+reject("Autopilot reset bad")
+pick(" global", 3)
+check("Model%s+local")
+reject("Autopilot reset buffer")
+vim.cmd("Autopilot! reset buffer")
+check("Model%s+second")
+check("Model source%s+Global")
+pick(" filetype", 1)
+vim.cmd("new")
+vim.bo.filetype = "rust"
+check("Model source%s+Filetype")
+vim.bo.filetype = "markdown"
+check("Model%s+second")
+vim.api.nvim_buf_set_name(0, vim.fn.getcwd() .. "/private/.env")
+check("Status%s+Blocked")
+vim.cmd("close")
+reject("Autopilot reset filetype")
+check("Model source%s+Filetype")
+vim.cmd("Autopilot! reset filetype")
+check("Model source%s+Global")
+vim.cmd("Autopilot reset all")
+check("Model%s+default")
+config.model_picker = { model_scope = "invalid" }
+assert(not pcall(ap.setup, config))
+for _, scope in ipairs({ "filetype", "global" }) do
+	config.model_picker.model_scope = scope
+	ap.setup(config)
+	check("Picker scope%s+" .. scope)
+	pick("", 1)
+	check("Model%s+first")
+	if scope == "global" then
+		reject("Autopilot reset")
+		reject("Autopilot reset all")
+		vim.cmd("Autopilot! reset")
+	else
+		vim.cmd("Autopilot reset")
+	end
+	check("Model%s+default")
+end
+vim.bo.filetype = ""
+reject("Autopilot models filetype")
+reject("Autopilot reset filetype")
+vim.bo.filetype = "rust"
+config.model_picker = nil
+ap.setup(config)
+vim.cmd("Autopilot model local")
+vim.fn.confirm = confirm
+vim.system = system
+vim.cmd("new")
+check("Model%s+default")
+vim.cmd("close")
+check("Model%s+local")
+vim.api.nvim_buf_set_name(0, vim.fn.getcwd() .. "/.env")
+check("Status%s+Blocked")
+reject("AutoPilot")
+reject("Autopilot models")
+config.allow_sensitive_files = { ollama_model = "private" }
+ap.setup(config)
+check("Sensitive file%s+Yes")
+check("Model%s+private")
+reject("Autopilot! models")
+reject("Autopilot model other")
+ap.stop()
+assert(vim.fn.exists(":Autopilot") == 0)
