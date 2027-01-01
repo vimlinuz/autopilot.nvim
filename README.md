@@ -192,6 +192,8 @@ Autopilot uses the `"dots"` theme by default (`spinner = true`). Set `spinner = 
 
 #### Custom animation
 
+[Try a six-character Japanese spinner](docs/events.md#six-character-japanese-spinner) that scrolls katakana across the end of the line.
+
 Supply both phases with a nonempty list of single-line strings and a positive integer interval in milliseconds. Use frames of equal display width to keep the animation steady.
 
 ```lua

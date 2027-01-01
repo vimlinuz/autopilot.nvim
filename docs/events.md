@@ -65,3 +65,37 @@ vim.opt.statusline:append("%{get(g:,'autopilot_frame','')}")
 ```
 
 For Lualine, replace the final line with a component in your existing section, such as `function() return vim.g.autopilot_frame or "" end`. Adjust Lualine's refresh interval if frames appear to skip.
+
+## Six-character Japanese spinner
+
+![Six katakana characters scroll beside fn calculate_ until the Rust completion appears.](demos/japanese-spinner.gif)
+
+This demo renders Neovim frames captured with local Qwen2.5-Coder 1.5B and `stream = false` so you can see a full rotation. With streaming enabled, the first preview can arrive before the spinner completes a cycle.
+
+You can also animate six katakana characters together at the end of the current line. The [built-in spinner](../README.md#spinner) handles the timing and cleanup, so this version needs no event callbacks.
+
+Replace `spinner = false` in your existing `setup()` with the following option.
+
+```lua
+spinner = {
+  waiting = {
+    frames = { "・・・・・・", "・・アイ・・" },
+    interval = 300,
+  },
+  generating = {
+    frames = {
+      "アイウエオカ",
+      "イウエオカア",
+      "ウエオカアイ",
+      "エオカアイウ",
+      "オカアイウエ",
+      "カアイウエオ",
+    },
+    interval = 120,
+  },
+},
+```
+
+Each frame shifts the characters one place to the left and wraps the first character around to the right. All six stay visible during generation until the first preview arrives, the request ends or you cancel it. The slower waiting frames appear only when throttling delays a request.
+
+For a smaller spinner, use `frames = { "ア", "イ", "ウ", "エ", "オ", "カ" }` under `generating` to show one character at a time.
