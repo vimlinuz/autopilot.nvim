@@ -83,8 +83,10 @@ fn prepare(input: &Value, modes: &HashMap<String, bool>) -> Result<Request> {
                     .as_str()
                     .filter(|s| !s.is_empty())
                     .unwrap_or("\n");
+                let hint = input["fim_hint"].as_str().unwrap_or_default();
+                let prefix = input["prefix"].as_str().unwrap_or_default();
                 body = json!({
-                    "model": model, "prompt": input["prefix"].as_str().unwrap_or_default(),
+                    "model": model, "prompt": format!("{hint}{prefix}"),
                     "suffix": suffix, "think": false,
                     "options": {"temperature": 0, "num_predict": 64}
                 });

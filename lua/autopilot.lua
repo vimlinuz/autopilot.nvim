@@ -345,6 +345,7 @@ local function request(s)
 		filetype = s.filetype,
 		endpoint = provider == "custom" and route.endpoint or nil,
 		key = key,
+		fim_hint = provider == "ollama" and route.mode ~= "chat" and require("autopilot.fim")(s.buf, opts.fim) or nil,
 		prefix = before,
 		suffix = after,
 	})
@@ -527,6 +528,7 @@ function M.setup(config)
 		provider = "ollama",
 		binary = "autopilot-nvim",
 		stream = true,
+		fim = { language_hint = false, indentation_hint = false },
 		accept_animation = { enabled = true, duration = 160, fps = 60 },
 		stream_animation = { enabled = true, duration = 80, fps = 30 },
 		debounce_ms = 350,
@@ -540,6 +542,12 @@ function M.setup(config)
 		exclude = { "gitcommit", "gitrebase", "dotenv" },
 		mappings = { accept = "<M-a>", word = "<M-w>", line = "<M-l>", dismiss = "<M-e>" },
 	}, config or {})
+	assert(
+		type(opts.fim) == "table"
+			and type(opts.fim.language_hint) == "boolean"
+			and type(opts.fim.indentation_hint) == "boolean",
+		"Expected boolean fim.language_hint and fim.indentation_hint"
+	)
 	opts.spinner = require("autopilot.spinner")(opts.spinner)
 	for _, name in ipairs({ "stream_animation", "accept_animation" }) do
 		local animation = opts[name]

@@ -16,6 +16,33 @@ check_context({ long .. long }, { 1, #long }, 4, 0.5, "界界", "界界")
 check_context({ "abc" }, { 1, 3 }, 2, 0, "bc", "")
 check_context({ "" }, { 1, 0 }, 4, 1, "", "")
 assert(not pcall(ap.setup, { stream = "yes" }))
+assert(not pcall(ap.setup, { fim = { language_hint = "yes" } }))
+do
+	local hint = require("autopilot.fim")
+	local buf = api.nvim_create_buf(false, true)
+	local bo = vim.bo[buf]
+	local both = { language_hint = true, indentation_hint = true }
+	bo.filetype = "rust"
+	bo.expandtab = true
+	bo.shiftwidth = 4
+	assert(hint(buf, {}) == nil)
+	assert(hint(buf, both) == "// Language: Rust\n// Indentation: 4 spaces\n\n")
+	bo.filetype = "python"
+	assert(hint(buf, { language_hint = true }) == "# Language: Python\n\n")
+	bo.filetype = "lua"
+	bo.expandtab = true
+	bo.shiftwidth = 0
+	bo.tabstop = 2
+	assert(hint(buf, both) == "-- Language: Lua\n-- Indentation: 2 spaces\n\n")
+	bo.expandtab = false
+	assert(hint(buf, { indentation_hint = true }) == "-- Indentation: tabs\n\n")
+	bo.filetype = "unknown"
+	bo.commentstring = ""
+	assert(hint(buf, both) == nil)
+	bo.commentstring = "; %s"
+	assert(hint(buf, { language_hint = true }) == "; Language: Unknown\n\n")
+	api.nvim_buf_delete(buf, { force = true })
+end
 assert(not pcall(ap.setup, { accept_animation = { fps = 0 } }))
 assert(not pcall(ap.setup, { stream_animation = { fps = 0 } }))
 assert(not pcall(ap.setup, { stream_animation = { duration = -1 } }))

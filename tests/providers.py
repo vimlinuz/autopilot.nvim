@@ -157,7 +157,7 @@ os.execv('{shutil.which("curl")}', ['curl',*args])
         "anthropic": "api.anthropic.com/v1/messages",
         "gemini": "generativelanguage.googleapis.com/v1beta/models/demo:generateContent",
     }.items():
-        send(provider, mode="chat")
+        send(provider, mode="chat", fim_hint="FIM-only")
         reply = read()
         assert reply.get("text") == "hello", (provider, reply)
         url, h, d = requests[-1]
@@ -182,6 +182,7 @@ os.execv('{shutil.which("curl")}', ['curl',*args])
                 )
             else:
                 assert auth == {"Authorization": "Bearer synthetic"}
+        assert "FIM-only" not in prompt
         assert prompt.endswith('synthetic "x"\n<cursor>end')
         if provider != "ollama":
             send(provider, key="")
@@ -193,6 +194,11 @@ os.execv('{shutil.which("curl")}', ['curl',*args])
     assert "Authorization" not in headers and "messages" not in data
     assert data["prompt"] == "fn hello(name: " and data["suffix"] == ")"
     assert data["options"]["stop"] == [")"]
+    hint = "// Language: Rust\n// Indentation: 4 spaces\n\n"
+    send("ollama", mode="fim", fim_hint=hint, prefix="fn hello_", suffix="()")
+    assert read()["text"] == "&str"
+    assert requests[-1][2]["prompt"] == hint + "fn hello_"
+    assert requests[-1][2]["suffix"] == "()"
     send("ollama", "empty", mode="fim", suffix="")
     assert read()["text"] == ""
     assert requests[-1][2]["suffix"] == "\n"
@@ -222,7 +228,7 @@ os.execv('{shutil.which("curl")}', ['curl',*args])
     send("openai", "slow")
     print(json.dumps({"cancel": seq - 1}), file=proc.stdin, flush=True)
     assert read()["text"] == "hello"
-    assert len(requests) == 17
+    assert len(requests) == 18
     requests.clear()
     for model, expected in (
         ("coder", "&str"),
@@ -231,8 +237,12 @@ os.execv('{shutil.which("curl")}', ['curl',*args])
         ("writer", "hello"),
         ("legacy", "hello"),
     ):
-        send("ollama", model)
+        send("ollama", model, fim_hint=hint)
         assert read()["text"] == expected
+        if model == "coder":
+            assert requests[-1][2]["prompt"].startswith(hint)
+        else:
+            assert hint not in requests[-1][2]["messages"][0]["content"]
     assert [path.split("/")[-1] for path, _, _ in requests] == [
         "show",
         "generate",

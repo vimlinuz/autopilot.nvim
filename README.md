@@ -79,6 +79,7 @@ Call `setup()` once with the settings you need. Each full example below is an al
 | `model`                    | Required for the default route                      | Model tag or API model ID                                                                       |
 | `models_by_filetype`       | `{}`                                                | [Override the model](#choose-a-model-by-filetype) or [provider](#choose-a-provider-by-filetype) |
 | `mode`                     | `"auto"`                                            | [Choose between FIM and chat](#choosing-a-completion-mode)                                      |
+| `fim`                      | `{ language_hint = false, indentation_hint = false }` | [Add language and indentation hints to FIM requests](#fim-hints)                               |
 | `stream`                   | `true`                                              | [Show suggestions as they arrive](#streaming-completions)                                       |
 | `context_window`           | `4096`                                              | [Characters around the cursor](#context-window)                                                 |
 | `context_ratio`            | `0.75`                                              | Share reserved for text before the cursor                                                       |
@@ -331,6 +332,35 @@ String overrides inherit the top-level mode, so use a table for Markdown as show
 FIM sends the text before and after the cursor separately as `prompt` and `suffix` to local Ollama at `/api/generate`. It skips chat instructions. At the end of a buffer, Autopilot supplies a newline as the suffix to activate Qwen's FIM template. This newline is only part of the request.
 
 With `qwen2.5-coder:7b`, typing `fn hello(name: |)` with the cursor at `|` can yield just `&str`. When the next character is `)`, `]` or `}`, Autopilot asks Ollama to stop at that character. This can shorten suggestions containing nested delimiters. FIM limits each response to 64 tokens and does not guarantee a perfect insertion.
+
+#### FIM hints
+
+In a nearly empty file, you can give the model extra context by enabling either or both hints. Both default to `false`.
+
+```lua
+require("autopilot").setup({
+  model = "qwen2.5-coder:7b",
+  fim = {
+    language_hint = true,
+    indentation_hint = true,
+  },
+})
+```
+
+With both enabled, a Rust buffer containing `fn hello_` and configured for four spaces sends this prefix to Ollama.
+
+```rust
+// Language: Rust
+// Indentation: 4 spaces
+
+fn hello_
+```
+
+Autopilot adds the comments only to FIM requests, including those selected by `auto`. They leave the buffer, suffix, chat requests and source context budget unchanged. The settings apply across filetypes. Autopilot uses the buffer's `filetype` and a known line comment marker or a line-style `commentstring`. It skips hints when either the filetype or marker is unavailable.
+
+With `expandtab` enabled, the width comes from `shiftwidth` (or `tabstop` when `shiftwidth` is zero). Otherwise the hint requests tabs.
+
+Hints are suggestions. In a small local comparison with `qwen2.5-coder:7b` at temperature zero, we tried each prefix once with both hints and once without. Rust (`fn hello_`) returned identical code, Python (`def hello_`) added explanatory comments with hints, and Lua (`local function hello_`) used four spaces even with a two-space hint.
 
 ## Context window
 
