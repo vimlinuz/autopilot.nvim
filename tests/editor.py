@@ -17,6 +17,7 @@ class Handler(BaseHTTPRequestHandler):
         prompt = data["messages"][0]["content"]
         seen.append(prompt)
         models.append(data["model"])
+        assert data["stream"]
         text = "```rust\nfirst second\nthird\n```"
         if "slow" in prompt:
             time.sleep(0.4)
@@ -24,9 +25,10 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(200)
         self.end_headers()
         try:
-            self.wfile.write(
-                json.dumps({"choices": [{"message": {"content": text}}]}).encode()
-            )
+            for chunk in (text[:12], text[12:], "stale"):
+                event = json.dumps({"choices": [{"delta": {"content": chunk}}]})
+                self.wfile.write(f"data: {event}\n\n".encode())
+                time.sleep(0.2 if chunk == text[:12] else 1)
         except BrokenPipeError:
             pass
 

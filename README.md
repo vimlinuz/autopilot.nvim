@@ -79,10 +79,11 @@ Call `setup()` once with the settings you need. Each full example below is an al
 | `model`                    | Required for the default route                      | Model tag or API model ID                                                                       |
 | `models_by_filetype`       | `{}`                                                | [Override the model](#choose-a-model-by-filetype) or [provider](#choose-a-provider-by-filetype) |
 | `mode`                     | `"auto"`                                            | [Choose between FIM and chat](#choosing-a-completion-mode)                                      |
+| `stream`                   | `true`                                              | [Show suggestions as they arrive](#streaming-completions)                                       |
 | `context_window`           | `4096`                                              | [Characters around the cursor](#context-window)                                                 |
 | `context_ratio`            | `0.75`                                              | Share reserved for text before the cursor                                                       |
 | `debounce_ms`              | `350`                                               | Wait after typing or moving before requesting a completion                                      |
-| `throttle_ms`              | `1000`                                              | [Minimum time between completion requests](#debounce-and-throttle)                               |
+| `throttle_ms`              | `1000`                                              | [Minimum time between completion requests](#debounce-and-throttle)                              |
 | `spinner`                  | `false`                                             | [Animate pending requests](#spinner)                                                            |
 | `mappings`                 | [Default shortcuts](#keymaps)                       | Customize Insert mode keys                                                                      |
 | `exclude`                  | `gitcommit`, `gitrebase`, `dotenv`                  | Skip these filetypes                                                                            |
@@ -93,6 +94,24 @@ Call `setup()` once with the settings you need. Each full example below is an al
 | `binary`                   | `"autopilot-nvim"`                                  | Engine executable name or absolute path                                                         |
 
 To disable completion in the current buffer, run `:lua vim.b.autopilot_disable = true`. Set it to `false` to resume. To stop the plugin across buffers, run `:lua require("autopilot").stop()`. Call `setup()` again to restart it.
+
+### Streaming completions
+
+Ghost text appears as soon as usable text arrives. Autopilot updates the preview at most once every 50 ms and shows the final result immediately. Accepting a word, a line or the whole preview stops generation. Any remaining visible text stays available after word or line acceptance. Typing, moving or dismissing cancels the request. If the request times out, you can still accept usable text already received.
+
+Streaming defaults to `true` for every provider, including custom endpoints. Set `stream = false` to wait for complete responses. Filetype overrides inherit this setting unless they specify their own value.
+
+```lua
+require("autopilot").setup({
+  model = "qwen2.5-coder:7b",
+  stream = false,
+  models_by_filetype = {
+    rust = { provider = "ollama", model = "qwen2.5-coder:7b", stream = true },
+  },
+})
+```
+
+Update both the Lua plugin and Rust binary for streaming. If a custom endpoint rejects streaming requests, disable streaming for that route. Autopilot never retries a completion automatically.
 
 ### Debounce and throttle
 
@@ -114,16 +133,16 @@ Autopilot keeps only the latest edit while waiting. Dismissing the suggestion or
 
 Set `spinner = "braille"` in `setup()` to choose a theme. Use `true` for `"dots"` or `false` (the default) to hide both animations.
 
-| Theme | Waiting frames | Generating frames |
-| --- | --- | --- |
-| `"dots"` | ` · ` → `· ·` | `●··` → `•●·` → `·•●` |
-| `"braille"` | `⠁` → `⠂` → `⠄` | `⠋` → `⠙` → `⠹` |
-| `"pulse"` | `·` → `∘` | `○` → `◉` → `●` |
-| `"orbit"` | `───` → `─·─` | `●──` → `─●─` → `──●` |
+| Theme       | Waiting frames  | Generating frames     |
+| ----------- | --------------- | --------------------- |
+| `"dots"`    | `·` → `· ·`     | `●··` → `•●·` → `·•●` |
+| `"braille"` | `⠁` → `⠂` → `⠄` | `⠋` → `⠙` → `⠹`       |
+| `"pulse"`   | `·` → `∘`       | `○` → `◉` → `●`       |
+| `"orbit"`   | `───` → `─·─`   | `●──` → `─●─` → `──●` |
 
 **Waiting** appears only when [debounce](#debounce-and-throttle) has elapsed and throttling still delays the request. It updates every 300 ms. Setting `throttle_ms = 0` skips this phase.
 
-**Generating** takes over immediately when a queued request starts. If no waiting indicator was visible, Autopilot waits 180 ms to avoid flashing on fast replies. Built-in themes update every 100 ms. Both phases appear at the end of the line, blend with `cursorline`, and disappear on completion or cancellation.
+**Generating** takes over immediately when a queued request starts. If no waiting indicator was visible, Autopilot waits 180 ms to avoid flashing on fast replies. Built-in themes update every 100 ms. Both phases appear at the end of the line, blend with `cursorline`, and disappear on the first preview, completion or cancellation.
 
 #### Custom animation
 
@@ -379,7 +398,7 @@ These rules check paths only. They cannot identify secrets in unnamed buffers or
 - Entering Insert mode, moving or typing can send unsaved text around the cursor to the selected provider. This may include secrets and incur charges. Review the provider's retention policy. Set `vim.b.autopilot_disable = true` before entering sensitive buffers. Filetype exclusions depend on correct detection. Special, read-only and unmodifiable buffers are skipped.
 - The [context window](#context-window) limits the current buffer text sent per request. Paths and other buffers are omitted. Keys, URLs and prompts travel via stdin. Avoid credentials in URLs. The engine ignores curl configuration files, does not follow redirects and reports generic errors without response bodies.
 - Requests time out after 20 seconds. Cancellation stops local work and stale replies are discarded. A server may continue processing a request already received.
-- Non-streaming text only, with one suggestion up to 16 KiB. Chat models can repeat context or return Markdown. Review suggestions before accepting. Multiline previews use virtual lines and may differ from the final layout mid-line.
+- Text only, with one suggestion up to 16 KiB. Chat models can repeat context or return Markdown. Review suggestions before accepting. Multiline previews use virtual lines and may differ from the final layout mid-line.
 
 [Back to top](#autopilotnvim)
 

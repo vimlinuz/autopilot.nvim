@@ -15,6 +15,7 @@ local long = string.rep("界", 20000)
 check_context({ long .. long }, { 1, #long }, 4, 0.5, "界界", "界界")
 check_context({ "abc" }, { 1, 3 }, 2, 0, "bc", "")
 check_context({ "" }, { 1, 0 }, 4, 1, "", "")
+assert(not pcall(ap.setup, { stream = "yes" }))
 assert(not pcall(ap.setup, { context_window = 0 }))
 assert(
 	not pcall(ap.setup, { models_by_filetype = { lua = { provider = "ollama", model = "demo", context_ratio = 1.1 } } })
@@ -34,7 +35,7 @@ local config = {
 	},
 	models_by_filetype = {
 		markdown = "writer",
-		python = { provider = "openai", model = "cloud" },
+		python = { provider = "openai", model = "cloud", stream = false },
 		rust = { provider = "ollama", model = "local", context_window = 3 },
 		nix = {
 			provider = "custom",
@@ -81,6 +82,7 @@ local function test_editor()
 	rawset(functions, "chansend", send)
 	assert(#requests == 3, vim.inspect(requests))
 	local cloud, local_model, custom = unpack(requests)
+	assert(cloud.stream == false and local_model.stream and custom.stream)
 	assert(#cloud.prefix > 3 and local_model.prefix == cloud.prefix:sub(-3))
 	assert(local_model.mode == "auto" and cloud.mode == "auto" and custom.mode == "auto")
 	assert(cloud.provider == "openai" and cloud.model == "cloud" and cloud.key == "openai-key" and not cloud.endpoint)
@@ -107,6 +109,10 @@ local function test_editor()
 		assert(api.nvim_get_current_line() == "slow")
 		api.nvim_set_option_value("filetype", "rust", { buf = 0 })
 		keys("<C-u>pub fn ")
+		later(150, function()
+			local m = marks()
+			assert(#m == 1 and m[1][4].virt_text[1][1] == "firs", vim.inspect(m))
+		end)
 		later(600, function()
 			local m = marks()
 			assert(#m == 1 and m[1][4].virt_lines[1][1][1] == "third", vim.inspect(m))
@@ -164,12 +170,14 @@ local cases = {
 local function check_file(i)
 	local case = cases[i]
 	if not case then
+		ap.setup(config)
 		api.nvim_buf_set_name(0, "example.lua")
 		switch_filetype(1)
 		return
 	end
 	if case[4] then
 		local settings = vim.deepcopy(config)
+		settings.stream = false
 		if case[4] == "default" then
 			settings.allow_sensitive_files = nil
 		elseif case[4] == "all" then
@@ -195,7 +203,7 @@ local function check_file(i)
 	later(120, function()
 		if case[2] then
 			local payload = table.remove(requests)
-			assert(payload and payload.model == case[2], case[1])
+			assert(payload and payload.model == case[2] and payload.stream == false, case[1])
 			if case[2] ~= "cloud" then
 				assert(payload.provider == "ollama" and not payload.key and not payload.endpoint)
 			end

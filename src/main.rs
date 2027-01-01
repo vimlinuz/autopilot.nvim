@@ -1,9 +1,10 @@
+mod stream;
 use serde_json::{Value, json};
 use std::{
     collections::HashMap,
-    io::{self, BufRead, Read, Write},
+    io::{self, BufRead, BufReader, Write},
     process::{Child, Command, Stdio},
-    sync::mpsc,
+    sync::{Arc, mpsc},
     thread,
 };
 
@@ -11,6 +12,7 @@ type Result<T> = std::result::Result<T, &'static str>;
 const UNAVAILABLE: &str = "Ollama unavailable. Start ollama serve and check the local model";
 
 struct Request {
+    stream: bool,
     url: String,
     body: Value,
     headers: Vec<String>,
@@ -33,6 +35,7 @@ fn prepare(input: &Value, modes: &HashMap<String, bool>) -> Result<Request> {
             Some(&supported) => supported,
             None => {
                 return Ok(Request {
+                    stream: false,
                     url: "http://127.0.0.1:11434/api/show".into(),
                     body: json!({"model":model}),
                     headers: vec![],
@@ -47,6 +50,7 @@ fn prepare(input: &Value, modes: &HashMap<String, bool>) -> Result<Request> {
         "fim" => return Err("FIM requires Ollama"),
         _ => return Err("Unknown completion mode"),
     };
+    let stream = input["stream"].as_bool().unwrap_or(false);
     let filetype = input["filetype"].as_str().unwrap_or_default();
     let markdown = filetype == "markdown";
     let instruction = if markdown {
@@ -72,7 +76,6 @@ fn prepare(input: &Value, modes: &HashMap<String, bool>) -> Result<Request> {
     let mut pointer = "/choices/0/message/content";
     let url: String = match provider {
         "ollama" => {
-            body["stream"] = json!(false);
             body["think"] = json!(false);
             if fim {
                 // Ollama templates such as Qwen's select FIM only for a nonempty suffix.
@@ -82,7 +85,7 @@ fn prepare(input: &Value, modes: &HashMap<String, bool>) -> Result<Request> {
                     .unwrap_or("\n");
                 body = json!({
                     "model": model, "prompt": input["prefix"].as_str().unwrap_or_default(),
-                    "suffix": suffix, "stream": false, "think": false,
+                    "suffix": suffix, "think": false,
                     "options": {"temperature": 0, "num_predict": 64}
                 });
                 if let Some(close @ (')' | ']' | '}')) = suffix.chars().next() {
@@ -112,9 +115,12 @@ fn prepare(input: &Value, modes: &HashMap<String, bool>) -> Result<Request> {
             headers.push(format!("x-goog-api-key: {key}"));
             body = json!({"contents":[{"parts":[{"text":prompt}]}]});
             pointer = "/candidates/0/content/parts/0/text";
-            format!(
-                "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
-            )
+            let method = if stream {
+                "streamGenerateContent?alt=sse"
+            } else {
+                "generateContent"
+            };
+            format!("https://generativelanguage.googleapis.com/v1beta/models/{model}:{method}")
         }
         _ => {
             headers.push(format!("Authorization: Bearer {key}"));
@@ -139,7 +145,11 @@ fn prepare(input: &Value, modes: &HashMap<String, bool>) -> Result<Request> {
     if url.chars().any(char::is_control) || url.contains('@') {
         return Err("Invalid endpoint");
     }
+    if provider != "gemini" && (local || stream) {
+        body["stream"] = json!(stream);
+    }
     Ok(Request {
+        stream,
         url,
         body,
         headers,
@@ -188,6 +198,8 @@ impl Request {
         command.args([
             "-q",
             "--silent",
+            "--no-buffer",
+            "--fail",
             "--globoff",
             "--proto",
             "=http,https",
@@ -200,7 +212,7 @@ impl Request {
             "--max-filesize",
             "1048576",
             "--write-out",
-            "\n%{http_code}",
+            "\x1e%{http_code}",
             "--header",
             "Content-Type: application/json",
             "--config",
@@ -237,7 +249,7 @@ impl Request {
     }
 
     fn parse(&self, raw: &str) -> Result<String> {
-        let (data, status) = raw.rsplit_once('\n').ok_or("Invalid HTTP response")?;
+        let (data, status) = raw.rsplit_once('\x1e').ok_or("Invalid HTTP response")?;
         match status {
             "200" => {}
             "401" | "403" => return Err("Provider rejected credentials"),
@@ -278,7 +290,8 @@ fn stop(mut child: Child) {
 
 enum Event {
     Input(Value),
-    Finished(u64, String),
+    Progress(u64, String),
+    Finished(u64, String, Result<stream::Stream>),
     Exit,
 }
 
@@ -300,22 +313,29 @@ fn main() {
         let _ = stdin_tx.send(Event::Exit);
     });
     let mut modes = HashMap::new();
-    let mut active: Option<(u64, Child, Request)> = None;
+    let mut active: Option<(u64, Child, Arc<Request>)> = None;
     let mut pending: Option<Value> = None;
     for event in rx {
         let input: Value = match event {
             Event::Exit => break,
             Event::Input(input) => input,
-            Event::Finished(id, raw) => {
+            Event::Progress(id, text) => {
+                if active.as_ref().is_some_and(|a| a.0 == id) {
+                    println!("{}", json!({"id":id,"text":text,"partial":true}));
+                }
+                continue;
+            }
+            Event::Finished(id, raw, stream) => {
                 if active.as_ref().map(|a| a.0) != Some(id) {
                     continue;
                 }
                 let (_, mut child, r) = active.take().unwrap();
-                let success = child.wait().is_ok_and(|s| s.success());
+                let code = child.wait().ok().and_then(|s| s.code());
+                let success = code == Some(0);
                 if let Some(mut input) = pending.take() {
                     // Resolve the original request here so cancellation cannot revive stale input.
                     let metadata = raw
-                        .strip_suffix("\n200")
+                        .strip_suffix("\x1e200")
                         .and_then(|data| serde_json::from_str::<Value>(data).ok());
                     if success
                         && let Some(caps) =
@@ -330,8 +350,20 @@ fn main() {
                     }
                     input
                 } else {
-                    let result = if success {
+                    let result = if code == Some(22) || (success && !raw.ends_with("\x1e200")) {
                         r.parse(&raw)
+                    } else if success
+                        || (code == Some(28)
+                            && raw.ends_with("\x1e200")
+                            && stream.as_ref().is_ok_and(|s| s.received))
+                    {
+                        stream.and_then(|s| {
+                            if s.received {
+                                s.finish(&r)
+                            } else {
+                                r.parse(&raw)
+                            }
+                        })
                     } else {
                         Err(if r.local {
                             UNAVAILABLE
@@ -366,12 +398,42 @@ fn main() {
         }
         match prepare(&input, &modes).and_then(|r| Ok((r.start()?, r))) {
             Ok((mut child, request)) => {
-                let mut stdout = child.stdout.take().unwrap();
+                let stdout = child.stdout.take().unwrap();
+                let request = Arc::new(request);
+                let reader_request = Arc::clone(&request);
                 let completed = tx.clone();
                 thread::spawn(move || {
-                    let mut raw = String::new();
-                    let _ = stdout.read_to_string(&mut raw);
-                    let _ = completed.send(Event::Finished(id, raw));
+                    // Curl appends a record separator and status without a newline.
+                    // Only complete lines can produce previews, even on a mid-token timeout.
+                    let mut raw = Vec::new();
+                    let mut reader = BufReader::new(stdout);
+                    let mut stream = stream::Stream::default();
+                    let mut result = Ok(());
+                    loop {
+                        let offset = raw.len();
+                        match reader.read_until(b'\n', &mut raw) {
+                            Ok(0) => break,
+                            Ok(_)
+                                if reader_request.stream
+                                    && raw.last() == Some(&b'\n')
+                                    && result.is_ok() =>
+                            {
+                                result = std::str::from_utf8(&raw[offset..])
+                                    .map_err(|_| "Invalid provider response")
+                                    .and_then(|line| {
+                                        stream.line(line, &reader_request, id, &completed)
+                                    });
+                            }
+                            Ok(_) => {}
+                            Err(_) => {
+                                result = Err("Invalid provider response");
+                                break;
+                            }
+                        }
+                    }
+                    drop(reader);
+                    let raw = String::from_utf8_lossy(&raw).into_owned();
+                    let _ = completed.send(Event::Finished(id, raw, result.map(|_| stream)));
                 });
                 if request.pointer == "/capabilities" {
                     pending = Some(input);

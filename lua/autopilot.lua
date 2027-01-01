@@ -69,7 +69,7 @@ end
 local function animate(s, phase, highlight, delay, deadline, finish)
 	local frame = 1
 	local function tick()
-		if current ~= s or (not deadline and not s.pending) then
+		if current ~= s or (not deadline and (not s.pending or s.text)) then
 			return
 		end
 		timer = nil
@@ -104,18 +104,21 @@ local function animate(s, phase, highlight, delay, deadline, finish)
 end
 
 local function show(s, text)
+	if s.text == text then
+		return
+	end
 	s.text = text
 	local lines = vim.split(text, "\n", { plain = true })
 	local extra = {}
 	for i = 2, #lines do
 		extra[#extra + 1] = { { lines[i], "Comment" } }
 	end
-	api.nvim_buf_set_extmark(
+	s.mark = api.nvim_buf_set_extmark(
 		s.buf,
 		ns,
 		s.pos[1] - 1,
 		s.pos[2],
-		{ virt_text = { { lines[1], "Comment" } }, virt_text_pos = "inline", virt_lines = extra }
+		{ id = s.mark, virt_text = { { lines[1], "Comment" } }, virt_text_pos = "inline", virt_lines = extra }
 	)
 end
 
@@ -125,10 +128,14 @@ local function receive(line)
 	if not ok or type(r) ~= "table" or not valid(s) or r.id ~= s.id or not s.pending then
 		return
 	end
-	s.pending = false
+	s.pending = r.partial == true
 	stop_timer()
 	if s.spinner then
 		api.nvim_buf_del_extmark(s.buf, ns, s.spinner)
+		s.spinner = nil
+	end
+	if r.error or r.text == "" then
+		M.dismiss()
 	end
 	if r.error then
 		warn(r.error)
@@ -279,10 +286,15 @@ local function request(s)
 	if not valid(s) or not start() then
 		return
 	end
+	local stream = route.stream
+	if stream == nil then
+		stream = opts.stream
+	end
 	local ok, payload = pcall(vim.json.encode, {
 		id = s.id,
 		provider = provider,
 		model = model,
+		stream = stream,
 		mode = route.mode or "auto",
 		filetype = s.filetype,
 		endpoint = provider == "custom" and route.endpoint or nil,
@@ -392,6 +404,7 @@ function M.stop()
 end
 
 local function validate_route(route)
+	assert(route.stream == nil or type(route.stream) == "boolean", "stream must be a boolean")
 	local size, ratio = route.context_window, route.context_ratio
 	assert(
 		size == nil or (type(size) == "number" and size > 0 and size % 1 == 0),
@@ -413,6 +426,7 @@ function M.setup(config)
 	opts = vim.tbl_deep_extend("force", {
 		provider = "ollama",
 		binary = "autopilot-nvim",
+		stream = true,
 		debounce_ms = 350,
 		throttle_ms = 1000,
 		context_window = 4096,

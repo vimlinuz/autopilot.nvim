@@ -30,6 +30,37 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Location", "/leak")
         self.end_headers()
+        if model in ("live", "timeout") or ":streamGenerateContent" in self.path:
+            gemini = ":streamGenerateContent?alt=sse" in self.path
+            assert gemini or data["stream"]
+            try:
+                for chunk in ("`", "``rust\n", "hello", " world", "\n``", "`"):
+                    if self.path.endswith("/api/chat"):
+                        packet = {"message": {"content": chunk}}
+                    elif self.path.endswith("/api/generate"):
+                        packet = {"response": chunk}
+                    elif self.path.endswith("/messages"):
+                        packet = {"delta": {"type": "text_delta", "text": chunk}}
+                    elif gemini:
+                        parts = [{"thought": True, "text": "hidden"}, {"text": chunk}]
+                        packet = {"candidates": [{"content": {"parts": parts}}]}
+                    else:
+                        packet = {"choices": [{"delta": {"content": chunk}}]}
+                    body = json.dumps(packet)
+                    if "/api/" not in self.path or "/api/v1/" in self.path:
+                        body = ": ping\n\ndata: " + body + "\n"
+                    self.wfile.write((body + "\n").encode())
+                    if chunk == "hello":
+                        if model == "timeout":
+                            self.wfile.write(b'data: {"choices":["\xe2')
+                            time.sleep(0.6)
+                        else:
+                            time.sleep(0.1)
+                    if chunk == " world":
+                        time.sleep(0.1)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+            return
         message = {"content": "hello"}
         if model == "fenced":
             message["content"] = "```rust\r\n    fn demo() {}\r\n```\r\n"
@@ -72,7 +103,9 @@ while not line.endswith(bytes([10])):
     assert byte
     line+=byte
 url=json.loads(line.removeprefix(b'url = '))
-args.extend(['--url','{base}/'+url.split('://')[1]])
+if b'timeout' in line:
+    args[args.index('--max-time')+1]='0.3'
+args.extend(['--url' ,'{base}/'+url.split('://')[1]])
 os.execv('{shutil.which("curl")}', ['curl',*args])
 """)
     shim.chmod(0o700)
@@ -218,6 +251,23 @@ os.execv('{shutil.which("curl")}', ['curl',*args])
     assert read()["text"] == "hello"
     send("ollama", "coder", mode="auto")
     assert read()["text"] == "&str"
+    for provider, mode in (
+        ("ollama", "chat"),
+        ("ollama", "fim"),
+        ("openai", "chat"),
+        ("groq", "chat"),
+        ("openrouter", "chat"),
+        ("custom", "chat"),
+        ("anthropic", "chat"),
+        ("gemini", "chat"),
+    ):
+        send(provider, "live", mode=mode, stream=True)
+        assert read() == {"id": seq, "partial": True, "text": "hello"}
+        assert read() == {"id": seq, "partial": True, "text": "hello world"}
+        assert read() == {"id": seq, "text": "hello world"}
+    send("custom", "timeout", stream=True, endpoint=base + "/timeout")
+    assert read()["partial"]
+    assert read() == {"id": seq, "text": "hello"}
     proc.stdin.close()
     assert proc.wait(timeout=3) == 0
 
