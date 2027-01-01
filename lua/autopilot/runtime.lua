@@ -140,12 +140,63 @@ return function(opts, get_key, policy, sensitive, dismiss, request_state)
 		dismiss()
 	end
 
+	local function buffer_status(buf, ft, route)
+		return not runtime.enabled and "Disabled"
+			or not route and "Blocked"
+			or (vim.b[buf].autopilot_disable or vim.tbl_contains(opts.exclude, ft)) and "Excluded"
+			or "Enabled"
+	end
+
+	local function status_all(current)
+		local rows = { { "Buf", "File", "Filetype", "Status", "Provider", "Model", "Source", "Request" } }
+		local widths = {}
+		for _, id in ipairs(api.nvim_list_bufs()) do
+			local bo = vim.bo[id]
+			if api.nvim_buf_is_loaded(id) and bo.buflisted and bo.buftype == "" then
+				local path, ft = api.nvim_buf_get_name(id), bo.filetype
+				local route, source = runtime.resolve(id, path, ft)
+				table.insert(rows, {
+					(id == current and "*" or "") .. id,
+					path == "" and "[No Name]" or vim.fs.basename(path),
+					ft ~= "" and ft or "-",
+					buffer_status(id, ft, route),
+					route and route.provider or "-",
+					route and route.model or "-",
+					source,
+					request_state(id),
+				})
+			end
+		end
+		if #rows == 1 then
+			api.nvim_echo({ { "Autopilot: no loaded, listed file buffers" } }, false, {})
+			return
+		end
+		for _, row in ipairs(rows) do
+			for i, cell in ipairs(row) do
+				row[i] = vim.fn.strtrans(cell)
+				widths[i] = math.max(widths[i] or 0, vim.fn.strdisplaywidth(row[i]))
+			end
+		end
+		local lines = { "Autopilot" }
+		for _, row in ipairs(rows) do
+			for i = 1, #row - 1 do
+				row[i] = row[i] .. string.rep(" ", widths[i] - vim.fn.strdisplaywidth(row[i]))
+			end
+			table.insert(lines, table.concat(row, "  "))
+		end
+		api.nvim_echo({ { table.concat(lines, "\n") } }, false, {})
+	end
+
 	local function run(cmd)
 		local action, value = unpack(cmd.fargs)
 		if not action or (action == "model" and not value) then
 			error("Use :Autopilot models to pick a model")
 		end
 		local buf, path, ft = api.nvim_get_current_buf(), api.nvim_buf_get_name(0), vim.bo.filetype
+		if action == "status" and value then
+			assert(value == "all" and #cmd.fargs == 2, "Expected :Autopilot status [all]")
+			return status_all(buf)
+		end
 		local route, source = runtime.resolve(buf, path, ft)
 		local scoped = action == "models" or action == "reset"
 		local scope = scoped and (value or default_scope) or "buffer"
@@ -165,10 +216,7 @@ return function(opts, get_key, policy, sensitive, dismiss, request_state)
 		if action == "status" then
 			local target = vim.uv.fs_realpath(path)
 			local secret = path ~= "" and (sensitive(path) or (target and sensitive(target)))
-			local status = not runtime.enabled and "Disabled"
-				or not route and "Blocked"
-				or (vim.b.autopilot_disable or vim.tbl_contains(opts.exclude, ft)) and "Excluded"
-				or "Enabled"
+			local status = buffer_status(buf, ft, route)
 			local provider = route and route.provider
 			local last = runtime.last
 			if
@@ -286,6 +334,7 @@ return function(opts, get_key, policy, sensitive, dismiss, request_state)
 		complete = function(lead, line, pos)
 			local action = line:sub(1, pos):match("Autopilot!?%s+(%w+)%s+")
 			local list = not action and commands
+				or action == "status" and { "all" }
 				or action == "mode" and modes
 				or action == "models" and scopes
 				or action == "reset" and resets

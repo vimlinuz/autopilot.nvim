@@ -6,17 +6,17 @@ Inline AI completions for Neovim 0.10+. Use local Ollama models or an API provid
 
 ## Find a guide
 
-| I want to…                                         | Go to                                                                                                                                                          |
-| -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Switch models or inspect the active route          | [Model picker](docs/runtime.md#open-the-picker) · [Switch providers](docs/runtime.md#switch-providers) · [Runtime commands](docs/runtime.md)                   |
-| Use Qwen for code and a writing model for Markdown | [Models by filetype](#choose-a-model-by-filetype)                                                                                                              |
-| Connect an API or mix local and cloud models       | [Providers and keys](#choose-a-provider) · [Providers by filetype](#choose-a-provider-by-filetype) · [Custom endpoint](#custom-endpoint)                       |
-| Cycle through completions on demand                | [Multiple suggestions and demo](docs/multiple-suggestions.md)                                                                                                  |
-| Tune randomness, output length and stop sequences  | [Generation options](docs/generation.md)                                                                                                                       |
-| Control what the model sees                        | [Context window](#context-window) · [Privacy and limits](#privacy-and-limits)                                                                                  |
-| Keep secrets local                                 | [Blocked files](#sensitive-files) · [Allow one file](#allow-one-sensitive-file-with-a-local-model) · [Use Ollama for all](#use-ollama-for-all-sensitive-files) |
-| Tune inline suggestions                            | [Auto, chat and FIM](#choosing-a-completion-mode) · [Spinner](#spinner) · [Keymaps](#keymaps)                                                                  |
-| Understand how requests work                       | [Buffers and sessions](#multiple-buffers-and-neovim-sessions) · [Development and tests](#development-and-offline-demo)                                         |
+| I want to…                                         | Go to                                                                                                                                                                                              |
+| -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Switch models or inspect the active route          | [Model picker](docs/runtime.md#open-the-picker) · [Switch providers](docs/runtime.md#switch-providers) · [All buffers](docs/runtime.md#compare-open-buffers) · [Runtime commands](docs/runtime.md) |
+| Use Qwen for code and a writing model for Markdown | [Models by filetype](#choose-a-model-by-filetype)                                                                                                                                                  |
+| Connect an API or mix local and cloud models       | [Providers and keys](#choose-a-provider) · [Providers by filetype](#choose-a-provider-by-filetype) · [Custom endpoint](#custom-endpoint)                                                           |
+| Cycle through completions on demand                | [Multiple suggestions and demo](docs/multiple-suggestions.md)                                                                                                                                      |
+| Tune randomness, output length and stop sequences  | [Generation options](docs/generation.md)                                                                                                                                                           |
+| Control what the model sees                        | [Context window](#context-window) · [Privacy and limits](#privacy-and-limits)                                                                                                                      |
+| Keep secrets local                                 | [Blocked files](#sensitive-files) · [Allow one file](#allow-one-sensitive-file-with-a-local-model) · [Use Ollama for all](#use-ollama-for-all-sensitive-files)                                     |
+| Tune inline suggestions                            | [Auto, chat and FIM](#choosing-a-completion-mode) · [Spinner](#spinner) · [Keymaps](#keymaps)                                                                                                      |
+| Understand how requests work                       | [Buffers and sessions](#multiple-buffers-and-neovim-sessions) · [Development and tests](#development-and-offline-demo)                                                                             |
 
 ## Install
 

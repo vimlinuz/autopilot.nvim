@@ -75,6 +75,23 @@ The provider list comes from your default provider and `models_by_filetype`. Whe
 
 The picker queries configured providers using curl and the existing key callback or [environment key](../README.md#choose-a-provider). It sends no buffer contents. Ollama lists installed local models. OpenAI, Groq, OpenRouter, Anthropic and Gemini use their model catalogs. Some catalogs include models that cannot generate chat completions. For custom endpoints or failed discovery, use `:Autopilot model MODEL` to enter a model ID for the active provider.
 
+## Compare open buffers
+
+Run `:Autopilot status all` to see which provider and model each open file would use. The asterisk marks your current buffer.
+
+```text
+Autopilot
+Buf  File       Filetype  Status   Provider  Model             Source      Request
+*1   main.rs    rust      Enabled  ollama    qwen2.5-coder:7b  Filetype    Idle
+2    README.md  markdown  Enabled  ollama    hence-mini        Configured  Idle
+3    app.py     python    Enabled  openai    gpt-4.1-mini      Buffer      Idle
+4    .env       dotenv    Blocked  -         -                 Blocked     Idle
+```
+
+The table includes loaded, listed file buffers in this Neovim session, even when hidden. It skips terminals, help windows and unlisted buffers. Use the buffer number to distinguish files with the same name. A blocked file has no provider or model. A pinned file shows its sensitive-file model.
+
+The command reads local state without switching buffers or contacting providers. For more detail, use `:buffer 2` to open the second buffer in this example, then run `:Autopilot status`.
+
 ## Read the status
 
 Ollama auto mode shows the actual mode after a successful completion. FIM support stays unknown until the engine has seen capability metadata for that model. Forcing FIM does not check support. API providers use chat in auto mode.
