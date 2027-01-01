@@ -2,14 +2,14 @@
 
 Autopilot emits Neovim `User` events automatically. Set `spinner = false` in your existing setup to replace the built-in spinner. Streaming and acceptance animations have their own settings.
 
-| Pattern | When it fires |
-| --- | --- |
-| `AutopilotRequestStarted` | An eligible request begins after debounce, throttling and file checks, before key lookup and engine startup. |
-| `AutopilotRequestFinished` | The engine returns a final result, including an empty or duplicate result. |
-| `AutopilotRequestCancelled` | Autopilot abandons a pending request, including when typing resumes. |
-| `AutopilotRequestFailed` | Key lookup, engine startup, transport or generation fails. |
-| `AutopilotSuggestionAccepted` | A word, line or full suggestion has been inserted. |
-| `AutopilotSuggestionDismissed` | A visible suggestion is dismissed or invalidated, including by typing or leaving Insert mode. |
+| Pattern                        | When it fires                                                                                                |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------ |
+| `AutopilotRequestStarted`      | An eligible request begins after debounce, throttling and file checks, before key lookup and engine startup. |
+| `AutopilotRequestFinished`     | The engine returns a final result, including an empty or duplicate result.                                   |
+| `AutopilotRequestCancelled`    | Autopilot abandons a pending request, including when typing resumes.                                         |
+| `AutopilotRequestFailed`       | Key lookup, engine startup, transport or generation fails.                                                   |
+| `AutopilotSuggestionAccepted`  | A word, line or full suggestion has been inserted.                                                           |
+| `AutopilotSuggestionDismissed` | A visible suggestion is dismissed or invalidated, including by typing or leaving Insert mode.                |
 
 Every started request has one terminal event during normal operation. Streaming chunks fire no events. Accepting a pending stream cancels the request before reporting acceptance. Cycling through cached suggestions emits no events. Generating a new alternative starts its own request.
 

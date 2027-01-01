@@ -44,12 +44,12 @@ These values are starting points. Try changing one setting at a time.
 
 Lower temperatures favor predictable suggestions. Try 0 for Rust and a higher value when drafting a blog post. Even at 0, identical output isn't guaranteed.
 
-| Value | Behavior | Suitable for |
-| --- | --- | --- |
-| 0 | Highly predictable | Programming |
-| 0.2 | Slight variation | Code and comments |
-| 0.5 | More flexibility | Documentation |
-| 0.8 | More creative | Creative writing |
+| Value | Behavior           | Suitable for      |
+| ----- | ------------------ | ----------------- |
+| 0     | Highly predictable | Programming       |
+| 0.2   | Slight variation   | Code and comments |
+| 0.5   | More flexibility   | Documentation     |
+| 0.8   | More creative      | Creative writing  |
 
 Autopilot accepts 0 through 2, or 0 through 1 for Anthropic.
 
@@ -57,12 +57,12 @@ Autopilot accepts 0 through 2, or 0 through 1 for Anthropic.
 
 Sets the maximum number of tokens Ollama generates per request. A token can be part of a word. The model can finish early. Longer generations can consume more resources and take longer to finish.
 
-| Value | Suitable for |
-| --- | --- |
-| 32 | Short inline completions |
-| 64 | Everyday programming |
-| 128 | Longer functions |
-| 256 | Documentation and paragraphs |
+| Value | Suitable for                 |
+| ----- | ---------------------------- |
+| 32    | Short inline completions     |
+| 64    | Everyday programming         |
+| 128   | Longer functions             |
+| 256   | Documentation and paragraphs |
 
 Use a positive integer. Other providers use [different names](#provider-support) for this limit.
 
@@ -99,13 +99,13 @@ A suggestion that starts with a newline may appear empty with the first setting.
 
 All routes accept `temperature`, `top_p` and `stop` in Lua. Autopilot translates these names to the provider's request format. Individual models and custom endpoints may impose stricter limits or reject sampling options.
 
-| Provider | Output limit | `top_k` |
-| --- | --- | --- |
-| Ollama chat and FIM | `num_predict` | Yes |
-| OpenAI and Groq | `max_completion_tokens` | No |
-| Anthropic and OpenRouter | `max_tokens` | Yes |
-| Gemini | `max_output_tokens` | Yes |
-| Custom OpenAI-compatible endpoint | `max_tokens` | No |
+| Provider                          | Output limit            | `top_k` |
+| --------------------------------- | ----------------------- | ------- |
+| Ollama chat and FIM               | `num_predict`           | Yes     |
+| OpenAI and Groq                   | `max_completion_tokens` | No      |
+| Anthropic and OpenRouter          | `max_tokens`            | Yes     |
+| Gemini                            | `max_output_tokens`     | Yes     |
+| Custom OpenAI-compatible endpoint | `max_tokens`            | No      |
 
 **Defaults** remain unchanged when you omit options. Ollama FIM uses temperature 0 and 64 output tokens. Anthropic uses 256 output tokens. Other settings follow the model or provider defaults. Options apply to both streaming and non-streaming requests.
 

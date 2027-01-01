@@ -1,0 +1,29 @@
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 2
+
+[*.lua]
+indent_style = tab
+indent_size = tab
+tab_width = 4
+
+[*.{rs,py,sh}]
+indent_size = 4
+
+[.githooks/*]
+indent_size = 4
+
+[*.md]
+trim_trailing_whitespace = false
+
+[*.{gif,mp4}]
+charset = unset
+end_of_line = unset
+insert_final_newline = unset
+trim_trailing_whitespace = unset
