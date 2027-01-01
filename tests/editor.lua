@@ -1,3 +1,4 @@
+-- luacheck: globals vim.bo
 vim.opt.runtimepath:prepend(vim.fn.getcwd())
 local ap = require("autopilot")
 local api = vim.api
@@ -134,7 +135,7 @@ api.nvim_create_autocmd("User", {
 		table.insert(events, { event.match, event.data })
 	end,
 })
-local function check_events(expected)
+local function check_events(expected, model)
 	local names = {}
 	for _, event in ipairs(events) do
 		local data = event[2]
@@ -144,7 +145,7 @@ local function check_events(expected)
 				request_id = data.request_id,
 				bufnr = api.nvim_get_current_buf(),
 				provider = "custom",
-				model = "demo",
+				model = model or "demo",
 			}),
 			vim.inspect(data)
 		)
@@ -256,6 +257,7 @@ local function test_editor()
 		assert(vim.fn.strdisplaywidth(dots[1]) == 4 and dots[2] == "AutopilotSpinner")
 		assert(api.nvim_get_current_line() == "slow")
 		api.nvim_set_option_value("filetype", "rust", { buf = 0 })
+		vim.cmd("Autopilot model runtime-rust")
 		keys("<C-u>pub fn ")
 		later(150, function()
 			local m = marks()
@@ -303,7 +305,8 @@ local function test_editor()
 							table.remove(events, 1)
 							table.remove(events, 1)
 							check_events(
-								"RequestStarted RequestCancelled SuggestionAccepted SuggestionAccepted SuggestionAccepted"
+								"RequestStarted RequestCancelled SuggestionAccepted SuggestionAccepted SuggestionAccepted",
+								"runtime-rust"
 							)
 							test_choices()
 						end)

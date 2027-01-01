@@ -6,17 +6,18 @@ Inline AI completions for Neovim 0.10+. Use local Ollama models or an API provid
 
 ## Find a guide
 
-| I want to…                                         | Go to                                                                                                                                                          |
-| -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Use Qwen for code and a writing model for Markdown | [Models by filetype](#choose-a-model-by-filetype)                                                                                                              |
-| Connect an API or mix local and cloud models       | [Providers and keys](#choose-a-provider) · [Providers by filetype](#choose-a-provider-by-filetype) · [Custom endpoint](#custom-endpoint)                       |
-| Cycle through completions on demand                | [Multiple suggestions and demo](docs/multiple-suggestions.md)                                                                                                  |
-| Build a custom spinner or statusline               | [Request and suggestion events](docs/events.md)                                                                                                                |
-| Tune randomness, output length and stop sequences  | [Generation options](docs/generation.md)                                                                                                                       |
-| Control what the model sees                        | [Context window](#context-window) · [Privacy and limits](#privacy-and-limits)                                                                                  |
-| Keep secrets local                                 | [Blocked files](#sensitive-files) · [Allow one file](#allow-one-sensitive-file-with-a-local-model) · [Use Ollama for all](#use-ollama-for-all-sensitive-files) |
-| Tune inline suggestions                            | [Auto, chat and FIM](#choosing-a-completion-mode) · [Spinner](#spinner) · [Keymaps](#keymaps)                                                                  |
-| Understand how requests work                       | [Buffers and sessions](#multiple-buffers-and-neovim-sessions) · [Development and tests](#development-and-offline-demo)                                         |
+| I want to…                                         | Go to                                                                                                                                                                                              |
+| -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Switch models or inspect the active route          | [Model picker](docs/runtime.md#open-the-picker) · [Switch providers](docs/runtime.md#switch-providers) · [All buffers](docs/runtime.md#compare-open-buffers) · [Runtime commands](docs/runtime.md) |
+| Use Qwen for code and a writing model for Markdown | [Models by filetype](#choose-a-model-by-filetype)                                                                                                                                                  |
+| Connect an API or mix local and cloud models       | [Providers and keys](#choose-a-provider) · [Providers by filetype](#choose-a-provider-by-filetype) · [Custom endpoint](#custom-endpoint)                                                           |
+| Cycle through completions on demand                | [Multiple suggestions and demo](docs/multiple-suggestions.md)                                                                                                                                      |
+| Build a custom spinner or statusline               | [Request and suggestion events](docs/events.md)                                                                                                                                                    |
+| Tune randomness, output length and stop sequences  | [Generation options](docs/generation.md)                                                                                                                                                           |
+| Control what the model sees                        | [Context window](#context-window) · [Privacy and limits](#privacy-and-limits)                                                                                                                      |
+| Keep secrets local                                 | [Blocked files](#sensitive-files) · [Allow one file](#allow-one-sensitive-file-with-a-local-model) · [Use Ollama for all](#use-ollama-for-all-sensitive-files)                                     |
+| Tune inline suggestions                            | [Auto, chat and FIM](#choosing-a-completion-mode) · [Spinner](#spinner) · [Keymaps](#keymaps)                                                                                                      |
+| Understand how requests work                       | [Buffers and sessions](#multiple-buffers-and-neovim-sessions) · [Development and tests](#development-and-offline-demo)                                                                             |
 
 ## Install
 
@@ -82,6 +83,7 @@ Call `setup()` once with the settings you need. Each full example below is an al
 | -------------------------- | -------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
 | `provider`                 | `"ollama"`                                                     | [Choose a provider](#choose-a-provider)                                                         |
 | `model`                    | Required for the default route                                 | Model tag or API model ID                                                                       |
+| `model_picker`             | `{ model_scope = "buffer" }`                                   | [Choose the default scope for model selection and reset](docs/runtime.md#choose-a-scope)        |
 | `models_by_filetype`       | `{}`                                                           | [Override the model](#choose-a-model-by-filetype) or [provider](#choose-a-provider-by-filetype) |
 | `mode`                     | `"auto"`                                                       | [Choose between FIM and chat](#choosing-a-completion-mode)                                      |
 | `chat`                     | `{ context_order = "prefix_first", include_examples = false }` | [Change chat context order and add examples](#chat-prompts)                                     |
@@ -573,6 +575,7 @@ nix develop -c statix check
 nix develop -c deadnix --fail .
 nix develop -c python tests/providers.py
 nix develop -c python tests/editor.py
+nix develop -c nvim --clean --headless -l tests/runtime.lua
 nix fmt
 nix flake check
 ```

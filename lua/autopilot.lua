@@ -3,6 +3,7 @@ local context = require("autopilot.context")
 local api = vim.api
 local ns = api.nvim_create_namespace("autopilot")
 local accept_ns = api.nvim_create_namespace("autopilot.accept")
+local runtime
 local opts, job, current, timer, last_error
 local serial = 0
 local next_request_ms = 0
@@ -15,6 +16,23 @@ local keys = {
 	gemini = "GEMINI_API_KEY",
 	custom = "AUTOPILOT_API_KEY",
 }
+
+local function get_key(route)
+	local provider = route.provider
+	if provider == "ollama" then
+		return
+	end
+	if route.api_key then
+		local ok, key = pcall(route.api_key, provider)
+		if not ok or type(key) ~= "string" then
+			return nil, "key callback failed"
+		end
+		return key
+	end
+	if keys[provider] then
+		return vim.env[keys[provider]]
+	end
+end
 
 local function warn(message)
 	if message ~= last_error then
@@ -71,6 +89,7 @@ end
 
 local function eligible()
 	return opts
+		and runtime.enabled
 		and vim.fn.mode() == "i"
 		and vim.bo.buftype == ""
 		and vim.bo.modifiable
@@ -213,6 +232,16 @@ local function receive(line)
 	end
 	if r.error or r.text == "" or r.partial ~= true then
 		finish_request(s, r.error and "Failed" or "Finished")
+	end
+	if not s.pending and not r.error then
+		runtime.last = {
+			provider = s.route.provider,
+			model = s.route.model,
+			mode = s.route.mode or "auto",
+			actual = r.mode,
+			support = r.fim_supported,
+			ms = math.floor((vim.uv.hrtime() - s.started) / 1e6),
+		}
 	end
 	if not s.available then
 		stop_timer()
@@ -364,17 +393,14 @@ local function request(s)
 	if not valid(s) then
 		return
 	end
-	local allowed, pinned = file_policy(s.path)
-	if not allowed then
+	local route = runtime.resolve(s.buf, s.path, s.filetype)
+	if not route then
 		return
 	end
-	local override = pinned or opts.models_by_filetype[s.filetype]
-	-- A provider override owns its credentials and endpoint.
-	local route = type(override) == "table" and override or opts
 	local before, after =
 		context(s.buf, s.pos, route.context_window or opts.context_window, route.context_ratio or opts.context_ratio)
 	local provider = route.provider
-	local model = type(override) == "string" and override or route.model
+	local model = route.model
 	-- Exclude paths, URLs and arbitrary strings while allowing org/model tags.
 	local label = type(model) == "string"
 		and (model:match("^[%w_][%w_.:-]*$") or model:match("^[%w_][%w_.-]*/[%w_][%w_.:-]*$"))
@@ -386,19 +412,11 @@ local function request(s)
 	}
 	s.pending = true
 	emit(s, "RequestStarted")
-	local key
-	if provider ~= "ollama" then
-		if route.api_key then
-			local ok, value = pcall(route.api_key, provider)
-			if not ok or type(value) ~= "string" then
-				finish_request(s, "Failed")
-				warn("key callback failed")
-				return
-			end
-			key = value
-		elseif keys[provider] then
-			key = vim.env[keys[provider]]
-		end
+	local key, err = get_key(route)
+	if err then
+		finish_request(s, "Failed")
+		warn(err)
+		return
 	end
 	if not valid(s) then
 		finish_request(s, "Cancelled")
@@ -423,6 +441,7 @@ local function request(s)
 		model = model,
 		stream = stream,
 		mode = route.mode or "auto",
+		report_mode = true,
 		filetype = s.filetype,
 		endpoint = provider == "custom" and route.endpoint or nil,
 		key = key,
@@ -436,6 +455,7 @@ local function request(s)
 		warn("cannot encode context")
 		return
 	end
+	s.route, s.started = route, vim.uv.hrtime()
 	local sent, count = pcall(vim.fn.chansend, job, payload .. "\n")
 	if not sent or count == 0 then
 		finish_request(s, "Failed")
@@ -613,6 +633,12 @@ function M.accept(kind)
 end
 
 function M.stop()
+	if runtime then
+		runtime.active = false
+		runtime = nil
+		api.nvim_del_augroup_by_name("AutopilotRuntime")
+		api.nvim_del_user_command("Autopilot")
+	end
 	opts = nil
 	next_request_ms = 0
 	M.dismiss()
@@ -664,6 +690,7 @@ function M.setup(config)
 		context_ratio = 0.75,
 		spinner = true,
 		models_by_filetype = {},
+		model_picker = { model_scope = "buffer" },
 		allow_sensitive_files = false,
 		extra_sensitive_patterns = {},
 		exclude = { "gitcommit", "gitrebase", "dotenv" },
@@ -767,6 +794,15 @@ function M.setup(config)
 			end
 		end
 	end
+	runtime = require("autopilot.runtime")(opts, get_key, file_policy, sensitive, M.dismiss, function(buf)
+		if not current or current.buf ~= buf then
+			return "Idle"
+		end
+		if current.pending then
+			return "Generating"
+		end
+		return current.available and "Ready" or "Waiting"
+	end)
 	local group = api.nvim_create_augroup("AutopilotInline", {})
 	local function on(events, fn)
 		api.nvim_create_autocmd(events, { group = group, callback = fn })
