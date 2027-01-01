@@ -84,7 +84,7 @@ Call `setup()` once with the settings you need. Each full example below is an al
 | `context_ratio`            | `0.75`                                              | Share reserved for text before the cursor                                                       |
 | `debounce_ms`              | `350`                                               | Wait after typing or moving before requesting a completion                                      |
 | `throttle_ms`              | `1000`                                              | [Minimum time between completion requests](#debounce-and-throttle)                              |
-| `spinner`                  | `false`                                             | [Animate pending requests](#spinner)                                                            |
+| `spinner`                  | `true`                                              | [Animate pending requests](#spinner)                                                            |
 | `mappings`                 | [Default shortcuts](#keymaps)                       | Customize Insert mode keys                                                                      |
 | `exclude`                  | `gitcommit`, `gitrebase`, `dotenv`                  | Skip these filetypes                                                                            |
 | `allow_sensitive_files`    | `false`                                             | [Control sensitive file exceptions](#sensitive-files)                                           |
@@ -131,7 +131,7 @@ Autopilot keeps only the latest edit while waiting. Dismissing the suggestion or
 
 ### Spinner
 
-Set `spinner = "braille"` in `setup()` to choose a theme. Use `true` for `"dots"` or `false` (the default) to hide both animations.
+Autopilot uses the `"dots"` theme by default (`spinner = true`). Set `spinner = "braille"` in `setup()` to change themes or `spinner = false` to hide all animations while keeping streaming enabled.
 
 | Theme       | Waiting frames  | Generating frames     |
 | ----------- | --------------- | --------------------- |
@@ -142,7 +142,9 @@ Set `spinner = "braille"` in `setup()` to choose a theme. Use `true` for `"dots"
 
 **Waiting** appears only when [debounce](#debounce-and-throttle) has elapsed and throttling still delays the request. It updates every 300 ms. Setting `throttle_ms = 0` skips this phase.
 
-**Generating** takes over immediately when a queued request starts. If no waiting indicator was visible, Autopilot waits 180 ms to avoid flashing on fast replies. Built-in themes update every 100 ms. Both phases appear at the end of the line, blend with `cursorline`, and disappear on the first preview, completion or cancellation.
+**Generating** takes over immediately when a queued request starts. If no waiting indicator was visible, Autopilot waits 180 ms to avoid flashing on fast replies. Built-in themes update every 100 ms. The spinner starts at the end of the buffer line.
+
+**While streaming**, the spinner follows the last line of ghost text, even during pauses between chunks. It disappears when generation finishes or you accept or dismiss the suggestion. The animation never becomes part of the accepted text.
 
 #### Custom animation
 
