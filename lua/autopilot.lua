@@ -66,34 +66,71 @@ local function valid(s)
 		and vim.deep_equal(api.nvim_win_get_cursor(0), s.pos)
 end
 
-local function render(s)
-	local tail = s.extra[#s.extra] or s.inline
-	tail[2] = s.indicator
+local function show(s, text)
+	if s.text == text then
+		return
+	end
+	s.text = text
+	local lines = vim.split(text, "\n", { plain = true })
+	local extra = {}
+	for i = 2, #lines do
+		extra[i - 1] = { { lines[i], "Comment" } }
+	end
 	s.mark = api.nvim_buf_set_extmark(s.buf, ns, s.pos[1] - 1, s.pos[2], {
 		id = s.mark,
-		virt_text = s.inline,
+		virt_text = { { lines[1], "Comment" } },
 		virt_text_pos = "inline",
-		virt_lines = s.extra,
+		virt_lines = extra,
 	})
 end
 
-local function show(s, text)
-	if s.text ~= text then
-		s.text = text
-		local lines = vim.split(text, "\n", { plain = true })
-		s.inline = { { lines[1], "Comment" } }
-		s.extra = {}
-		for i = 2, #lines do
-			s.extra[i - 1] = { { lines[i], "Comment" } }
-		end
+-- Fold new chunks into the current reveal without extending its deadline.
+local function reveal(s, text)
+	local animation = opts.stream_animation
+	local visible = s.text or ""
+	s.available = text
+	if not s.pending or not animation.enabled or not vim.startswith(text, visible) then
+		stop_timer()
+		s.revealing = false
+		show(s, text)
+		return
 	end
-	render(s)
+	if s.revealing then
+		return
+	end
+
+	local interval = math.ceil(1000 / animation.fps)
+	local deadline = vim.uv.hrtime() / 1e6 + animation.duration
+	local function tick()
+		if current ~= s or not s.revealing then
+			return
+		end
+		timer = nil
+		if not valid(s) then
+			M.dismiss()
+			return
+		end
+		local remaining = deadline - vim.uv.hrtime() / 1e6
+		local frames = 1 + math.max(0, math.floor(remaining / interval))
+		local prefix = s.text or ""
+		local suffix = s.available:sub(#prefix + 1)
+		local count = vim.fn.strchars(suffix, 1)
+		if frames == 1 or count <= 1 then
+			s.revealing = false
+			show(s, s.available)
+			return
+		end
+		show(s, prefix .. vim.fn.strcharpart(suffix, 0, math.ceil(count / frames), 1))
+		timer = vim.defer_fn(tick, interval)
+	end
+	s.revealing = true
+	tick()
 end
 
 local function animate(s, phase, highlight, delay, deadline, finish)
 	local frame = 1
 	local function tick()
-		if current ~= s or (not deadline and not s.pending) then
+		if current ~= s or s.available or (not deadline and not s.pending) then
 			return
 		end
 		timer = nil
@@ -110,18 +147,13 @@ local function animate(s, phase, highlight, delay, deadline, finish)
 				return
 			end
 		end
-		s.indicator = { " " .. phase.frames[frame], highlight }
-		if s.text then
-			render(s)
-		else
-			s.spinner = api.nvim_buf_set_extmark(s.buf, ns, s.pos[1] - 1, s.pos[2], {
-				id = s.spinner,
-				virt_text = { s.indicator },
-				virt_text_pos = "eol",
-				priority = 500,
-				hl_mode = "combine",
-			})
-		end
+		s.spinner = api.nvim_buf_set_extmark(s.buf, ns, s.pos[1] - 1, s.pos[2], {
+			id = s.spinner,
+			virt_text = { { " " .. phase.frames[frame], highlight } },
+			virt_text_pos = "eol",
+			priority = 500,
+			hl_mode = "combine",
+		})
 		frame = frame % #phase.frames + 1
 		timer = vim.defer_fn(tick, interval)
 	end
@@ -139,9 +171,8 @@ local function receive(line)
 		return
 	end
 	s.pending = r.partial == true
-	if not s.pending then
+	if not s.available then
 		stop_timer()
-		s.indicator = nil
 	end
 	if s.spinner then
 		api.nvim_buf_del_extmark(s.buf, ns, s.spinner)
@@ -156,7 +187,7 @@ local function receive(line)
 	end
 	last_error = nil
 	if r.text ~= "" then
-		show(s, r.text)
+		reveal(s, r.text)
 	end
 end
 
@@ -381,13 +412,14 @@ function M.accept(kind)
 	if not valid(s) or not s.text then
 		return
 	end
-	local text = s.text
+	local available = s.available or s.text
+	local text = available
 	if kind == "word" then
 		text = text:match("^%s*%S+") or text
 	elseif kind == "line" then
 		text = text:match("^[^\n]*\n") or text
 	end
-	local rest = s.text:sub(#text + 1)
+	local rest = available:sub(#text + 1)
 	M.dismiss()
 	local lines = vim.split(text, "\n", { plain = true })
 	local row, col = unpack(s.pos)
@@ -440,6 +472,7 @@ function M.setup(config)
 		provider = "ollama",
 		binary = "autopilot-nvim",
 		stream = true,
+		stream_animation = { enabled = true, duration = 80, fps = 30 },
 		debounce_ms = 350,
 		throttle_ms = 1000,
 		context_window = 4096,
@@ -452,6 +485,18 @@ function M.setup(config)
 		mappings = { accept = "<M-a>", word = "<M-w>", line = "<M-l>", dismiss = "<M-e>" },
 	}, config or {})
 	opts.spinner = require("autopilot.spinner")(opts.spinner)
+	local animation = opts.stream_animation
+	assert(
+		type(animation) == "table" and type(animation.enabled) == "boolean",
+		"Expected stream_animation.enabled boolean"
+	)
+	for _, key in ipairs({ "duration", "fps" }) do
+		local n = animation[key]
+		assert(
+			type(n) == "number" and n > 0 and n % 1 == 0,
+			"stream_animation." .. key .. " must be a positive integer"
+		)
+	end
 	local throttle = opts.throttle_ms
 	assert(
 		type(throttle) == "number" and throttle >= 0 and throttle % 1 == 0,

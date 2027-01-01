@@ -84,6 +84,7 @@ Call `setup()` once with the settings you need. Each full example below is an al
 | `context_ratio`            | `0.75`                                              | Share reserved for text before the cursor                                                       |
 | `debounce_ms`              | `350`                                               | Wait after typing or moving before requesting a completion                                      |
 | `throttle_ms`              | `1000`                                              | [Minimum time between completion requests](#debounce-and-throttle)                              |
+| `stream_animation`         | `{ enabled = true, duration = 80, fps = 30 }`        | [Smooth text reveal](#streaming-completions)                                                    |
 | `spinner`                  | `true`                                              | [Animate pending requests](#spinner)                                                            |
 | `mappings`                 | [Default shortcuts](#keymaps)                       | Customize Insert mode keys                                                                      |
 | `exclude`                  | `gitcommit`, `gitrebase`, `dotenv`                  | Skip these filetypes                                                                            |
@@ -97,7 +98,21 @@ To disable completion in the current buffer, run `:lua vim.b.autopilot_disable =
 
 ### Streaming completions
 
-Ghost text appears as soon as usable text arrives. Autopilot updates the preview at most once every 50 ms and shows the final result immediately. Accepting a word, a line or the whole preview stops generation. Any remaining visible text stays available after word or line acceptance. Typing, moving or dismissing cancels the request. If the request times out, you can still accept usable text already received.
+![The loading dots disappear as a Rust function appears in ghost text and is accepted](docs/demos/smooth-streaming.gif)
+
+*Rendered from Neovim preview updates using a simulated slow API response.*
+
+Ghost text starts appearing as soon as usable text arrives. The engine sends partial previews at most once every 50 ms. Neovim reveals longer chunks over up to 80 ms at a target of 30 frames per second. Single characters and final results appear immediately. New chunks join the current animation without extending it.
+
+Set `stream_animation = { enabled = false }` for instant previews or customize the duration in milliseconds and frame rate independently of the spinner.
+
+```lua
+require("autopilot").setup({
+  stream_animation = { enabled = true, duration = 120, fps = 45 },
+})
+```
+
+Accepting stops generation and uses the latest received text, including characters still being revealed. Word and line acceptance leave the rest available. Typing, moving or dismissing cancels the request. If the request times out, you can still accept usable text already received.
 
 Streaming defaults to `true` for every provider, including custom endpoints. Set `stream = false` to wait for complete responses. Filetype overrides inherit this setting unless they specify their own value.
 
@@ -131,7 +146,7 @@ Autopilot keeps only the latest edit while waiting. Dismissing the suggestion or
 
 ### Spinner
 
-Autopilot uses the `"dots"` theme by default (`spinner = true`). Set `spinner = "braille"` in `setup()` to change themes or `spinner = false` to hide all animations while keeping streaming enabled.
+Autopilot uses the `"dots"` theme by default (`spinner = true`). Set `spinner = "braille"` in `setup()` to change themes or `spinner = false` to hide both spinner phases independently of the streaming text reveal.
 
 | Theme       | Waiting frames  | Generating frames     |
 | ----------- | --------------- | --------------------- |
@@ -142,9 +157,7 @@ Autopilot uses the `"dots"` theme by default (`spinner = true`). Set `spinner = 
 
 **Waiting** appears only when [debounce](#debounce-and-throttle) has elapsed and throttling still delays the request. It updates every 300 ms. Setting `throttle_ms = 0` skips this phase.
 
-**Generating** takes over immediately when a queued request starts. If no waiting indicator was visible, Autopilot waits 180 ms to avoid flashing on fast replies. Built-in themes update every 100 ms. The spinner starts at the end of the buffer line.
-
-**While streaming**, the spinner follows the last line of ghost text, even during pauses between chunks. It disappears when generation finishes or you accept or dismiss the suggestion. The animation never becomes part of the accepted text.
+**Generating** takes over immediately when a queued request starts. If no waiting indicator was visible, Autopilot waits 180 ms to avoid flashing on fast replies. Built-in themes update every 100 ms. The spinner disappears when the first preview arrives, the request finishes or you cancel it. Streaming previews have no trailing symbols.
 
 #### Custom animation
 
