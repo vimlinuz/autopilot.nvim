@@ -37,7 +37,7 @@ fn prepare(input: &Value) -> Result<Request> {
     let mut headers = vec![];
     let mut body = json!({"model":model,"messages":messages});
     let mut pointer = "/choices/0/message/content";
-    let url = match provider {
+    let url: String = match provider {
         "ollama" => {
             if model.to_ascii_lowercase().contains("cloud") {
                 return Err("Select a local Ollama model");
@@ -87,6 +87,9 @@ fn prepare(input: &Value) -> Result<Request> {
             .into()
         }
     };
+    if url.chars().any(char::is_control) || url.contains('@') {
+        return Err("Invalid endpoint");
+    }
     Ok(Request {
         url,
         body,
@@ -104,6 +107,13 @@ fn quote(value: &str) -> String {
 impl Request {
     fn start(&self) -> Result<Child> {
         let mut command = Command::new("curl");
+        // Keep unrelated credentials out of child environments even outside Neovim.
+        command.env_clear();
+        for var in ["PATH", "SSL_CERT_FILE"] {
+            if let Some(value) = std::env::var_os(var) {
+                command.env(var, value);
+            }
+        }
         command.args([
             "-q",
             "--silent",
@@ -120,8 +130,6 @@ impl Request {
             "Content-Type: application/json",
             "--config",
             "-",
-            "--url",
-            &self.url,
         ]);
         if self.local || self.url.starts_with("http://127.0.0.1:") {
             command.args(["--noproxy", "*"]);
@@ -132,7 +140,7 @@ impl Request {
             .stderr(Stdio::null())
             .spawn()
             .map_err(|_| "Cannot start curl")?;
-        let mut config = String::new();
+        let mut config = format!("url = {}\n", quote(&self.url));
         for header in &self.headers {
             config.push_str(&format!("header = {}\n", quote(header)));
         }
@@ -210,12 +218,20 @@ fn main() {
         let (id, result) = match event {
             Event::Exit => break,
             Event::Input(input) => {
-                if let Some((_, child, _)) = active.take() {
-                    stop(child)
+                if let Some(cancel) = input["cancel"].as_u64() {
+                    if active.as_ref().is_some_and(|a| a.0 == cancel)
+                        && let Some((_, child, _)) = active.take()
+                    {
+                        stop(child);
+                    }
+                    continue;
                 }
                 let Some(id) = input["id"].as_u64() else {
                     continue;
                 };
+                if let Some((_, child, _)) = active.take() {
+                    stop(child)
+                }
                 match prepare(&input).and_then(|r| Ok((r.start()?, r))) {
                     Ok((mut child, request)) => {
                         let mut stdout = child.stdout.take().unwrap();

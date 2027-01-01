@@ -28,7 +28,7 @@ function M.dismiss()
 	end
 	if current then
 		if current.pending and job then
-			pcall(vim.fn.chansend, job, '{"cancel":true}\n')
+			pcall(vim.fn.chansend, job, vim.json.encode({ cancel = current.id }) .. "\n")
 		end
 		if api.nvim_buf_is_valid(current.buf) then
 			api.nvim_buf_clear_namespace(current.buf, ns, 0, -1)

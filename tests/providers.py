@@ -2,6 +2,7 @@
 
 import json
 import os
+import select
 import shutil
 import subprocess
 import tempfile
@@ -50,10 +51,17 @@ class Handler(BaseHTTPRequestHandler):
 def run(folder, base):
     shim = Path(folder) / "curl"
     shim.write_text(f"""#!/usr/bin/env python3
-import os,sys
+import os,sys,json
 args=sys.argv[1:]
-assert '--url' in args and 'synthetic' not in str(args)
-args[args.index('--url')+1]='{base}/'+args[args.index('--url')+1].split('://')[1]
+assert 'synthetic' not in str(args) and 'OPENAI_API_KEY' not in os.environ
+# Read only the URL directive. Leave the rest of stdin for real curl.
+line=bytes()
+while not line.endswith(bytes([10])):
+    byte=os.read(0,1)
+    assert byte
+    line+=byte
+url=json.loads(line.removeprefix(b'url = '))
+args.extend(['--url','{base}/'+url.split('://')[1]])
 os.execv('{shutil.which("curl")}', ['curl',*args])
 """)
     shim.chmod(0o700)
@@ -62,7 +70,10 @@ os.execv('{shutil.which("curl")}', ['curl',*args])
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         text=True,
-        env={"PATH": folder + ":" + os.environ["PATH"]},
+        env={
+            "OPENAI_API_KEY": "synthetic-foreign",
+            "PATH": folder + ":" + os.environ["PATH"],
+        },
     )
     seq = 0
 
@@ -71,21 +82,22 @@ os.execv('{shutil.which("curl")}', ['curl',*args])
         seq += 1
         print(
             json.dumps(
-                dict(
-                    id=seq,
-                    provider=provider,
-                    model=model,
-                    key=key,
-                    endpoint=base + "/chat",
-                    prefix='synthetic "x"\n',
-                    suffix="end",
-                )
+                {
+                    "id": seq,
+                    "provider": provider,
+                    "model": model,
+                    "key": key,
+                    "endpoint": base + "/chat?synthetic",
+                    "prefix": 'synthetic "x"\n',
+                    "suffix": "end",
+                }
             ),
             file=proc.stdin,
             flush=True,
         )
 
     def read():
+        assert select.select([proc.stdout], [], [], 4)[0], "engine response timed out"
         reply = json.loads(proc.stdout.readline())
         assert reply["id"] == seq and "synthetic" not in str(reply), reply
         return reply
@@ -94,7 +106,7 @@ os.execv('{shutil.which("curl")}', ['curl',*args])
         "openai": "api.openai.com/v1/chat/completions",
         "groq": "api.groq.com/openai/v1/chat/completions",
         "openrouter": "openrouter.ai/api/v1/chat/completions",
-        "custom": base.split("//")[1] + "/chat",
+        "custom": base.split("//")[1] + "/chat?synthetic",
         "ollama": "127.0.0.1:11434/api/chat",
         "anthropic": "api.anthropic.com/v1/messages",
         "gemini": "generativelanguage.googleapis.com/v1beta/models/demo:generateContent",
@@ -129,12 +141,24 @@ os.execv('{shutil.which("curl")}', ['curl',*args])
             assert "key" in read()["error"]
     send("ollama", "slow")
     assert started.wait(2)
-    print('{"cancel":true}', file=proc.stdin, flush=True)
+    print(json.dumps({"cancel": seq}), file=proc.stdin, flush=True)
     time.sleep(0.6)
-    for model in ("redirect", "missing", "bad", "invalid", "demo:cloud", ""):
+    for model, expected in {
+        "redirect": "rejected request",
+        "missing": "Missing Ollama model",
+        "bad": "credentials",
+        "invalid": "Invalid provider JSON",
+        "demo:cloud": "local Ollama",
+        "": "Specify a model",
+    }.items():
         send("ollama", model)
-        assert "error" in read()
-    assert len(requests) == 12
+        assert expected in read()["error"]
+    send("groq", key="synthetic\ninvalid")
+    assert "key" in read()["error"]
+    send("openai", "slow")
+    print(json.dumps({"cancel": seq - 1}), file=proc.stdin, flush=True)
+    assert read()["text"] == "hello"
+    assert len(requests) == 13
     proc.stdin.close()
     assert proc.wait(timeout=3) == 0
 
