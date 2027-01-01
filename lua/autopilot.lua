@@ -166,12 +166,6 @@ local function animate(s, phase, highlight, delay, deadline, finish)
 	end
 end
 
-local function select_choice(s, index)
-	s.index = index
-	s.available = s.choices[index]
-	show(s, s.available)
-end
-
 local function receive(line)
 	local ok, r = pcall(vim.json.decode, line)
 	local s = current
@@ -187,29 +181,16 @@ local function receive(line)
 		s.spinner = nil
 	end
 	if r.error or r.text == "" then
-		if s.choices and #s.choices > 0 then
-			stop_timer()
-			s.pending, s.revealing = false, false
-			select_choice(s, #s.choices)
-		else
-			M.dismiss()
-		end
-		if r.error then
-			warn(r.error)
-		end
+		M.dismiss()
+	end
+	if r.error then
+		warn(r.error)
 		return
 	end
 	last_error = nil
-	if s.choices and not s.pending then
-		if vim.tbl_contains(s.choices, r.text) then
-			stop_timer()
-			s.revealing = false
-			select_choice(s, #s.choices)
-			return
-		end
-		table.insert(s.choices, r.text)
+	if r.text ~= "" then
+		reveal(s, r.text)
 	end
-	reveal(s, r.text)
 end
 
 local function start()
@@ -355,14 +336,10 @@ local function request(s)
 	if stream == nil then
 		stream = opts.stream
 	end
-	local options = route.options
-	if s.index and s.index > 1 and provider == "ollama" then
-		options = vim.tbl_extend("keep", options or {}, { temperature = 0.6 })
-	end
 	local ok, payload = pcall(vim.json.encode, {
 		id = s.id,
 		provider = provider,
-		options = options,
+		options = route.options,
 		model = model,
 		stream = stream,
 		mode = route.mode or "auto",
@@ -405,32 +382,6 @@ local function snapshot()
 	return current
 end
 
-local function queue(s, debounce)
-	vim.uv.update_time()
-	local function generate()
-		request(s)
-		if current == s and not s.pending and s.index and s.index > 1 then
-			select_choice(s, #s.choices)
-		end
-	end
-	local deadline = next_request_ms
-	local delay = math.max(debounce, deadline - vim.uv.now())
-	local waiting = opts.spinner and delay > debounce
-	timer = vim.defer_fn(function()
-		if current ~= s then
-			return
-		end
-		timer = nil
-		if waiting then
-			if valid(s) and file_policy(s.path) then
-				animate(s, opts.spinner.waiting, "AutopilotWaiting", 0, deadline, generate)
-			end
-		else
-			generate()
-		end
-	end, waiting and debounce or delay)
-end
-
 local function schedule()
 	if valid(current) then
 		return
@@ -440,38 +391,25 @@ local function schedule()
 		return
 	end
 	local s = snapshot()
-	if opts.n_completions > 1 then
-		s.choices, s.index = {}, 1
-	end
-	queue(s, opts.debounce_ms)
-end
-
-local function cycle(step)
-	local s = current
-	if not valid(s) or not s.choices or #s.choices == 0 then
-		return
-	end
-	local choices, index = s.choices, s.index
-	if index > #choices and step > 0 then
-		return
-	end
-	M.dismiss()
-	local next_state = snapshot()
-	next_state.choices = choices
-	if step > 0 and index == #choices and index < opts.n_completions then
-		next_state.index = index + 1
-		queue(next_state, 0)
-	else
-		select_choice(next_state, (index - 1 + step) % #choices + 1)
-	end
-end
-
-function M.next()
-	cycle(1)
-end
-
-function M.prev()
-	cycle(-1)
+	vim.uv.update_time()
+	local deadline = next_request_ms
+	local delay = math.max(opts.debounce_ms, deadline - vim.uv.now())
+	local waiting = opts.spinner and delay > opts.debounce_ms
+	timer = vim.defer_fn(function()
+		if current ~= s then
+			return
+		end
+		timer = nil
+		if waiting then
+			if valid(s) and file_policy(s.path) then
+				animate(s, opts.spinner.waiting, "AutopilotWaiting", 0, deadline, function()
+					request(s)
+				end)
+			end
+		else
+			request(s)
+		end
+	end, waiting and opts.debounce_ms or delay)
 end
 
 -- Mask only the inserted bytes, uncovering the editor's own syntax colors.
@@ -592,7 +530,6 @@ function M.setup(config)
 		provider = "ollama",
 		binary = "autopilot-nvim",
 		stream = true,
-		n_completions = 1,
 		chat = { context_order = "prefix_first", include_examples = false },
 		fim = { language_hint = false, indentation_hint = false },
 		accept_animation = { enabled = true, duration = 160, fps = 60 },
@@ -606,22 +543,8 @@ function M.setup(config)
 		allow_sensitive_files = false,
 		extra_sensitive_patterns = {},
 		exclude = { "gitcommit", "gitrebase", "dotenv" },
-		mappings = {
-			accept = "<M-a>",
-			word = "<M-w>",
-			line = "<M-l>",
-			dismiss = "<M-e>",
-			next = "<M-]>",
-			prev = "<M-[>",
-		},
+		mappings = { accept = "<M-a>", word = "<M-w>", line = "<M-l>", dismiss = "<M-e>" },
 	}, vim.deepcopy(config or {}))
-	assert(
-		type(opts.n_completions) == "number" and opts.n_completions >= 1 and opts.n_completions % 1 == 0,
-		"n_completions must be a positive integer"
-	)
-	if opts.n_completions == 1 then
-		opts.mappings.next, opts.mappings.prev = nil, nil
-	end
 	assert(
 		type(opts.chat) == "table"
 			and (opts.chat.context_order == "prefix_first" or opts.chat.context_order == "suffix_first")
@@ -721,10 +644,9 @@ function M.setup(config)
 	on("VimLeavePre", M.stop)
 	for action, lhs in pairs(opts.mappings) do
 		if lhs and vim.fn.maparg(lhs, "i") == "" then
-			local fn = ({ dismiss = M.dismiss, next = M.next, prev = M.prev })[action]
-				or function()
-					M.accept(action)
-				end
+			local fn = action == "dismiss" and M.dismiss or function()
+				M.accept(action)
+			end
 			vim.keymap.set("i", lhs, fn, { desc = "Autopilot " .. action })
 			bindings[lhs] = fn
 		end
