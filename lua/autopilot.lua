@@ -1,0 +1,270 @@
+local M = {}
+local api = vim.api
+local ns = api.nvim_create_namespace("autopilot")
+local opts, job, current, timer, last_error
+local serial = 0
+local bindings = {}
+local keys = {
+	openai = "OPENAI_API_KEY",
+	groq = "GROQ_API_KEY",
+	openrouter = "OPENROUTER_API_KEY",
+	anthropic = "ANTHROPIC_API_KEY",
+	gemini = "GEMINI_API_KEY",
+	custom = "AUTOPILOT_API_KEY",
+}
+
+local function warn(message)
+	if message ~= last_error then
+		last_error = message
+		vim.notify("autopilot: " .. message, vim.log.levels.WARN)
+	end
+end
+
+function M.dismiss()
+	if timer and not timer:is_closing() then
+		timer:stop()
+		timer:close()
+		timer = nil
+	end
+	if current then
+		if current.pending and job then
+			pcall(vim.fn.chansend, job, '{"cancel":true}\n')
+		end
+		if api.nvim_buf_is_valid(current.buf) then
+			api.nvim_buf_clear_namespace(current.buf, ns, 0, -1)
+		end
+		current = nil
+	end
+end
+
+local function eligible()
+	return opts
+		and vim.fn.mode() == "i"
+		and vim.bo.buftype == ""
+		and vim.bo.modifiable
+		and not vim.bo.readonly
+		and not vim.b.autopilot_disable
+		and not vim.tbl_contains(opts.exclude, vim.bo.filetype)
+		and vim.fn.pumvisible() == 0
+end
+
+local function valid(s)
+	return s
+		and current == s
+		and eligible()
+		and api.nvim_get_current_win() == s.win
+		and api.nvim_get_current_buf() == s.buf
+		and api.nvim_buf_get_changedtick(s.buf) == s.tick
+		and vim.deep_equal(api.nvim_win_get_cursor(0), s.pos)
+end
+
+local function show(s, text)
+	s.text = text
+	local lines = vim.split(text, "\n", { plain = true })
+	local extra = {}
+	for i = 2, #lines do
+		extra[#extra + 1] = { { lines[i], "Comment" } }
+	end
+	api.nvim_buf_set_extmark(
+		s.buf,
+		ns,
+		s.pos[1] - 1,
+		s.pos[2],
+		{ virt_text = { { lines[1], "Comment" } }, virt_text_pos = "inline", virt_lines = extra }
+	)
+end
+
+local function receive(line)
+	local ok, r = pcall(vim.json.decode, line)
+	local s = current
+	if not ok or type(r) ~= "table" or not valid(s) or r.id ~= s.id or not s.pending then
+		return
+	end
+	s.pending = false
+	if r.error then
+		warn(r.error)
+		return
+	end
+	last_error = nil
+	show(s, r.text)
+end
+
+local function start()
+	if job then
+		return true
+	end
+	local partial = ""
+	local ok, id = pcall(vim.fn.jobstart, { opts.binary }, {
+		clear_env = true,
+		env = { PATH = vim.env.PATH, SSL_CERT_FILE = vim.env.SSL_CERT_FILE },
+		on_stdout = function(channel, data)
+			if channel ~= job then
+				return
+			end
+			for i, chunk in ipairs(data) do
+				if i > 1 then
+					receive(partial)
+					partial = ""
+				end
+				partial = partial .. chunk
+			end
+		end,
+		on_exit = function(channel)
+			if channel == job then
+				job = nil
+				M.dismiss()
+				warn("engine stopped")
+			end
+		end,
+	})
+	if not ok or id <= 0 then
+		warn("cannot launch engine, check binary")
+		return false
+	end
+	job = id
+	return true
+end
+
+local function request(s)
+	if not valid(s) then
+		return
+	end
+	local row, col = unpack(s.pos)
+	local first = math.max(0, row - 41)
+	local last = math.min(api.nvim_buf_line_count(s.buf), row + 20)
+	if api.nvim_buf_get_offset(s.buf, last) - api.nvim_buf_get_offset(s.buf, first) > 32768 then
+		return
+	end
+	local before = table.concat(api.nvim_buf_get_text(s.buf, first, 0, row - 1, col, {}), "\n")
+	local after = table.concat(api.nvim_buf_get_text(s.buf, row - 1, col, last - 1, -1, {}), "\n")
+	local key
+	if opts.provider ~= "ollama" then
+		if opts.api_key then
+			local ok, value = pcall(opts.api_key, opts.provider)
+			if not ok or type(value) ~= "string" then
+				warn("key callback failed")
+				return
+			end
+			key = value
+		elseif keys[opts.provider] then
+			key = vim.env[keys[opts.provider]]
+		end
+	end
+	if not valid(s) or not start() then
+		return
+	end
+	local ok, payload = pcall(
+		vim.json.encode,
+		{ id = s.id, provider = opts.provider, model = opts.model, endpoint = opts.endpoint, key = key, prefix = before, suffix = after }
+	)
+	if not ok then
+		warn("cannot encode context")
+		return
+	end
+	s.pending = true
+	if not pcall(vim.fn.chansend, job, payload .. "\n") then
+		M.dismiss()
+		warn("cannot contact engine")
+	end
+end
+
+local function snapshot()
+	serial = serial + 1
+	current = {
+		id = serial,
+		buf = api.nvim_get_current_buf(),
+		win = api.nvim_get_current_win(),
+		pos = api.nvim_win_get_cursor(0),
+		tick = api.nvim_buf_get_changedtick(0),
+	}
+	return current
+end
+
+local function schedule()
+	if valid(current) then
+		return
+	end
+	M.dismiss()
+	if not eligible() then
+		return
+	end
+	local s = snapshot()
+	timer = vim.defer_fn(function()
+		if current == s then
+			timer = nil
+			request(s)
+		end
+	end, opts.debounce_ms)
+end
+
+function M.accept(kind)
+	local s = current
+	if not valid(s) or not s.text then
+		return
+	end
+	local text = s.text
+	if kind == "word" then
+		text = text:match("^%s*%S+") or text
+	elseif kind == "line" then
+		text = text:match("^[^\n]*\n") or text
+	end
+	local rest = s.text:sub(#text + 1)
+	M.dismiss()
+	local lines = vim.split(text, "\n", { plain = true })
+	local row, col = unpack(s.pos)
+	api.nvim_buf_set_text(s.buf, row - 1, col, row - 1, col, lines)
+	api.nvim_win_set_cursor(0, { row + #lines - 1, (#lines == 1 and col or 0) + #lines[#lines] })
+	local next_state = snapshot()
+	if rest ~= "" then
+		show(next_state, rest)
+	end
+end
+
+function M.stop()
+	opts = nil
+	M.dismiss()
+	if job then
+		pcall(vim.fn.chanclose, job, "stdin")
+		job = nil
+	end
+	pcall(api.nvim_del_augroup_by_name, "AutopilotInline")
+	for lhs, fn in pairs(bindings) do
+		if vim.fn.maparg(lhs, "i", false, true).callback == fn then
+			vim.keymap.del("i", lhs)
+		end
+	end
+	bindings = {}
+end
+
+function M.setup(config)
+	M.stop()
+	opts = vim.tbl_deep_extend(
+		"force",
+		{
+			provider = "ollama",
+			binary = "autopilot-nvim",
+			debounce_ms = 350,
+			exclude = { "gitcommit", "gitrebase", "dotenv" },
+			mappings = { accept = "<M-a>", word = "<M-w>", line = "<M-l>", dismiss = "<M-e>" },
+		},
+		config or {}
+	)
+	local group = api.nvim_create_augroup("AutopilotInline", {})
+	local function on(events, fn)
+		api.nvim_create_autocmd(events, { group = group, callback = fn })
+	end
+	on({ "InsertEnter", "TextChangedI", "CursorMovedI", "CompleteDone" }, schedule)
+	on({ "InsertLeave", "BufLeave", "WinLeave", "CompleteChanged", "TextChangedP" }, M.dismiss)
+	on("VimLeavePre", M.stop)
+	for action, lhs in pairs(opts.mappings) do
+		if lhs and vim.fn.maparg(lhs, "i") == "" then
+			local fn = action == "dismiss" and M.dismiss or function()
+				M.accept(action)
+			end
+			vim.keymap.set("i", lhs, fn, { desc = "Autopilot " .. action })
+			bindings[lhs] = fn
+		end
+	end
+end
+
+return M

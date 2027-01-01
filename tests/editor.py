@@ -1,0 +1,56 @@
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json, threading, subprocess, time, os, tempfile
+
+seen = []
+
+
+class Handler(BaseHTTPRequestHandler):
+    def do_POST(self):
+        assert self.headers["Authorization"] == "Bearer synthetic"
+        data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        prompt = data["messages"][0]["content"]
+        seen.append(prompt)
+        text = " first second\nthird"
+        if "slow" in prompt:
+            time.sleep(0.4)
+            text = "stale"
+        self.send_response(200)
+        self.end_headers()
+        try:
+            self.wfile.write(
+                json.dumps({"choices": [{"message": {"content": text}}]}).encode()
+            )
+        except BrokenPipeError:
+            pass
+
+
+with (
+    tempfile.TemporaryDirectory() as home,
+    ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server,
+):
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    subprocess.run(
+        [
+            "nvim",
+            "--clean",
+            "--headless",
+            "-i",
+            "NONE",
+            "-c",
+            "luafile tests/editor.lua",
+        ],
+        env=dict(
+            HOME=home,
+            PATH=os.environ["PATH"],
+            MOCK=f"http://127.0.0.1:{server.server_port}/chat",
+        ),
+        check=True,
+        timeout=10,
+    )
+    assert (
+        len(seen) == 2
+        and seen[0].endswith("slow<cursor>")
+        and seen[1].endswith("fast<cursor>")
+    ), seen
+    server.shutdown()
+print("editor tests passed")
