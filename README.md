@@ -10,6 +10,7 @@ Inline AI completions for Neovim 0.10+. Use local Ollama models or an API provid
 | -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Use Qwen for code and a writing model for Markdown | [Models by filetype](#choose-a-model-by-filetype)                                                                                                              |
 | Connect an API or mix local and cloud models       | [Providers and keys](#choose-a-provider) · [Providers by filetype](#choose-a-provider-by-filetype) · [Custom endpoint](#custom-endpoint)                       |
+| Cycle through completions on demand | [Multiple suggestions and demo](docs/multiple-suggestions.md) |
 | Tune randomness, output length and stop sequences | [Generation options](docs/generation.md) |
 | Control what the model sees                        | [Context window](#context-window) · [Privacy and limits](#privacy-and-limits)                                                                                  |
 | Keep secrets local                                 | [Blocked files](#sensitive-files) · [Allow one file](#allow-one-sensitive-file-with-a-local-model) · [Use Ollama for all](#use-ollama-for-all-sensitive-files) |
@@ -106,20 +107,11 @@ To disable completion in the current buffer, run `:lua vim.b.autopilot_disable =
 
 ### Multiple suggestions
 
-Autopilot requests one suggestion by default and leaves both cycling keys unbound. To enable up to three suggestions, add these fields to your setup table. The mappings shown are the defaults when cycling is enabled.
+Set `n_completions = 3` to try up to three suggestions. **Alt-]** requests the next alternative on demand. **Alt-[** revisits cached suggestions. The default of `1` keeps cycling and the indicator off.
 
-```lua
-n_completions = 3,
-mappings = { next = "<M-]>", prev = "<M-[>" },
-```
+![Qwen generates three Rust suggestions. The counter moves from 3/3 to 2/3 and back without another request, then disappears on acceptance.](docs/demos/multiple-suggestions.gif)
 
-The counter beside the first line of ghost text shows the current position and configured limit. For example, `2/3` means you’re viewing the second suggestion and can request a third. The counter uses the `AutopilotIndicator` highlight group (linked to `NonText`) and disappears on acceptance.
-
-Once a suggestion finishes streaming, press **Alt-]** to see the next cached suggestion or request one more. Each new request respects `throttle_ms` and may incur API charges. At the limit, **Alt-]** wraps to the first suggestion. **Alt-[** cycles backward through cached results and cancels a pending alternative.
-
-Typing, moving the cursor, dismissing or accepting clears the alternatives. Word and line acceptance keep the remainder of the selected suggestion.
-
-Ollama uses temperature `0.6` for additional suggestions unless you set `options.temperature`. Models can still repeat themselves. A duplicate or empty response restores the last suggestion without retrying automatically.
+[Try the Qwen demo, customize the keys and learn how caching works](docs/multiple-suggestions.md)
 
 ### Streaming completions
 
@@ -574,6 +566,6 @@ nix fmt
 nix flake check
 ```
 
-The editor test demonstrates debouncing, exclusions, cancellation, multiline preview and staged acceptance against the Nix binary. The adapter tests route the Cargo binary's curl calls to a mock server. To restore project-local Codex skills from the tracked lock, run `nix develop -c skills install --frozen-lockfile`. Downloaded skill directories stay ignored.
+The editor test demonstrates debouncing, exclusions, cancellation, multiline preview, cached suggestion cycling, the position indicator and staged acceptance against the Nix binary. The adapter tests route the Cargo binary's curl calls to a mock server. To restore project-local Codex skills from the tracked lock, run `nix develop -c skills install --frozen-lockfile`. Downloaded skill directories stay ignored.
 
 [Back to top](#autopilotnvim)
