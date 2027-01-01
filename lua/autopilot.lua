@@ -153,10 +153,15 @@ local function request(s)
 	if not valid(s) or not start() then
 		return
 	end
-	local ok, payload = pcall(
-		vim.json.encode,
-		{ id = s.id, provider = opts.provider, model = opts.model, endpoint = opts.endpoint, key = key, prefix = before, suffix = after }
-	)
+	local ok, payload = pcall(vim.json.encode, {
+		id = s.id,
+		provider = opts.provider,
+		model = opts.model,
+		endpoint = opts.endpoint,
+		key = key,
+		prefix = before,
+		suffix = after,
+	})
 	if not ok then
 		warn("cannot encode context")
 		return
@@ -238,17 +243,13 @@ end
 
 function M.setup(config)
 	M.stop()
-	opts = vim.tbl_deep_extend(
-		"force",
-		{
-			provider = "ollama",
-			binary = "autopilot-nvim",
-			debounce_ms = 350,
-			exclude = { "gitcommit", "gitrebase", "dotenv" },
-			mappings = { accept = "<M-a>", word = "<M-w>", line = "<M-l>", dismiss = "<M-e>" },
-		},
-		config or {}
-	)
+	opts = vim.tbl_deep_extend("force", {
+		provider = "ollama",
+		binary = "autopilot-nvim",
+		debounce_ms = 350,
+		exclude = { "gitcommit", "gitrebase", "dotenv" },
+		mappings = { accept = "<M-a>", word = "<M-w>", line = "<M-l>", dismiss = "<M-e>" },
+	}, config or {})
 	local group = api.nvim_create_augroup("AutopilotInline", {})
 	local function on(events, fn)
 		api.nvim_create_autocmd(events, { group = group, callback = fn })
