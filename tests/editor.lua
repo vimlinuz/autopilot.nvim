@@ -1,6 +1,24 @@
 vim.opt.runtimepath:prepend(vim.fn.getcwd())
 local ap = require("autopilot")
 local api = vim.api
+local context = require("autopilot.context")
+local function check_context(lines, pos, size, ratio, left, right)
+	api.nvim_buf_set_lines(0, 0, -1, false, lines)
+	local before, after = context(0, pos, size, ratio)
+	assert(before == left and after == right, vim.inspect({ before, after }))
+end
+check_context({ "abcdefghijk" }, { 1, 6 }, 4, 0.75, "def", "g")
+check_context({ "abcdefghijk" }, { 1, 1 }, 4, 0.75, "a", "bcd")
+check_context({ "abc", "def", "gh" }, { 2, 2 }, 6, 0.5, "\nde", "f\ng")
+check_context({ "你好😃世界" }, { 1, 10 }, 3, 0.67, "好😃", "世")
+local long = string.rep("界", 20000)
+check_context({ long .. long }, { 1, #long }, 4, 0.5, "界界", "界界")
+check_context({ "abc" }, { 1, 3 }, 2, 0, "bc", "")
+check_context({ "" }, { 1, 0 }, 4, 1, "", "")
+assert(not pcall(ap.setup, { context_window = 0 }))
+assert(
+	not pcall(ap.setup, { models_by_filetype = { lua = { provider = "ollama", model = "demo", context_ratio = 1.1 } } })
+)
 local config = {
 	binary = vim.fn.getcwd() .. "/result/bin/autopilot-nvim",
 	provider = "custom",
@@ -17,7 +35,7 @@ local config = {
 	models_by_filetype = {
 		markdown = "writer",
 		python = { provider = "openai", model = "cloud" },
-		rust = { provider = "ollama", model = "local" },
+		rust = { provider = "ollama", model = "local", context_window = 3 },
 		nix = {
 			provider = "custom",
 			model = "other",
@@ -63,6 +81,7 @@ local function test_editor()
 	rawset(functions, "chansend", send)
 	assert(#requests == 3, vim.inspect(requests))
 	local cloud, local_model, custom = unpack(requests)
+	assert(#cloud.prefix > 3 and local_model.prefix == cloud.prefix:sub(-3))
 	assert(local_model.mode == "auto" and cloud.mode == "auto" and custom.mode == "auto")
 	assert(cloud.provider == "openai" and cloud.model == "cloud" and cloud.key == "openai-key" and not cloud.endpoint)
 	assert(

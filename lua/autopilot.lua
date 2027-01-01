@@ -1,4 +1,5 @@
 local M = {}
+local context = require("autopilot.context")
 local api = vim.api
 local ns = api.nvim_create_namespace("autopilot")
 local opts, job, current, timer, last_error
@@ -238,17 +239,11 @@ local function request(s)
 	if not allowed then
 		return
 	end
-	local row, col = unpack(s.pos)
-	local first = math.max(0, row - 41)
-	local last = math.min(api.nvim_buf_line_count(s.buf), row + 20)
-	if api.nvim_buf_get_offset(s.buf, last) - api.nvim_buf_get_offset(s.buf, first) > 32768 then
-		return
-	end
-	local before = table.concat(api.nvim_buf_get_text(s.buf, first, 0, row - 1, col, {}), "\n")
-	local after = table.concat(api.nvim_buf_get_text(s.buf, row - 1, col, last - 1, -1, {}), "\n")
 	local override = pinned or opts.models_by_filetype[s.filetype]
 	-- A provider override owns its credentials and endpoint.
 	local route = type(override) == "table" and override or opts
+	local before, after =
+		context(s.buf, s.pos, route.context_window or opts.context_window, route.context_ratio or opts.context_ratio)
 	local provider = route.provider
 	local model = type(override) == "string" and override or route.model
 	local key
@@ -361,7 +356,16 @@ function M.stop()
 	bindings = {}
 end
 
-local function validate_mode(route)
+local function validate_route(route)
+	local size, ratio = route.context_window, route.context_ratio
+	assert(
+		size == nil or (type(size) == "number" and size > 0 and size % 1 == 0),
+		"context_window must be a positive integer"
+	)
+	assert(
+		ratio == nil or (type(ratio) == "number" and ratio >= 0 and ratio <= 1),
+		"context_ratio must be between 0 and 1"
+	)
 	assert(
 		route.mode == nil or route.mode == "chat" or route.mode == "fim" or route.mode == "auto",
 		"Expected mode 'chat', 'fim' or 'auto'"
@@ -375,6 +379,8 @@ function M.setup(config)
 		provider = "ollama",
 		binary = "autopilot-nvim",
 		debounce_ms = 350,
+		context_window = 4096,
+		context_ratio = 0.75,
 		spinner = false,
 		models_by_filetype = {},
 		allow_sensitive_files = false,
@@ -411,7 +417,7 @@ function M.setup(config)
 			end
 		end
 	end
-	validate_mode(opts)
+	validate_route(opts)
 	for ft, override in pairs(opts.models_by_filetype) do
 		if type(override) ~= "string" then
 			local message = "Invalid models_by_filetype entry for " .. tostring(ft)
@@ -420,7 +426,7 @@ function M.setup(config)
 				message
 			)
 			assert(override.provider == "ollama" or keys[override.provider], message .. ": unknown provider")
-			validate_mode(override)
+			validate_route(override)
 			if override.provider == "custom" then
 				assert(
 					type(override.endpoint) == "string" and override.endpoint:find("%S"),

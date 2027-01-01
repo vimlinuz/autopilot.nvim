@@ -50,6 +50,30 @@ require("autopilot").setup({
 
 Autopilot chooses the model for each request. In this example, Python and other unlisted filetypes use `qwen2.5-coder:7b`. In chat mode, Markdown buffers ask for a short continuation in the surrounding style. For code, Autopilot includes the Neovim filetype in the prompt and removes a surrounding triple-backtick code fence from the reply. Markdown replies retain their fences. The provider stays the same.
 
+## Context window
+
+By default, Autopilot sends up to **4,096 characters** from the current buffer in both chat and FIM modes. It reserves 3,072 before the cursor and 1,024 after it. If one side is shorter, the other gets the unused space. At the end of a file, all 4,096 characters can come from before the cursor.
+
+```lua
+require("autopilot").setup({
+  provider = "ollama",
+  model = "qwen2.5-coder:7b",
+  context_window = 4096, -- default
+  context_ratio = 0.75,  -- default share before the cursor
+  models_by_filetype = {
+    markdown = {
+      provider = "ollama",
+      model = "hence-mini",
+      context_window = 8192,
+    },
+  },
+})
+```
+
+Each filetype inherits any omitted context settings. Set `context_window` to a positive integer and `context_ratio` to a number from 0 to 1. A ratio of `0.5` splits the budget evenly. Smaller windows can reduce prompt processing time. Larger windows may include more distant definitions or private text.
+
+The budget counts Unicode code points, including newlines. It excludes chat instructions and does not change the model's token limit. Autopilot keeps the text closest to the cursor, even on very long lines.
+
 ## Choosing a completion mode
 
 Both modes show inline suggestions in Neovim. Set `mode` in `setup()` or in a filetype override.
@@ -243,7 +267,7 @@ These rules check paths only. They cannot identify secrets in unnamed buffers or
 ## Privacy and limits
 
 - Entering Insert mode, moving or typing can send unsaved text around the cursor to the selected provider. This may include secrets and incur charges. Review the provider's retention policy. Set `vim.b.autopilot_disable = true` before entering sensitive buffers. Filetype exclusions depend on correct detection. Special, read-only and unmodifiable buffers are skipped.
-- Context spans up to 40 preceding lines, the current line and 20 following lines. Windows over 32 KiB are skipped. Paths and other buffers are omitted. Keys, URLs and prompts travel via stdin. Avoid credentials in URLs. The engine ignores curl configuration files, does not follow redirects and reports generic errors without response bodies.
+- The [context window](#context-window) limits the current buffer text sent per request. Paths and other buffers are omitted. Keys, URLs and prompts travel via stdin. Avoid credentials in URLs. The engine ignores curl configuration files, does not follow redirects and reports generic errors without response bodies.
 - Requests time out after 20 seconds. Cancellation stops local work and stale replies are discarded. A server may continue processing a request already received.
 - Non-streaming text only, with one suggestion up to 16 KiB. Chat models can repeat context or return Markdown. Review suggestions before accepting. Multiline previews use virtual lines and may differ from the final layout mid-line.
 
