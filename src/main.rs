@@ -1,5 +1,6 @@
 use serde_json::{Value, json};
 use std::{
+    collections::HashMap,
     io::{self, BufRead, Read, Write},
     process::{Child, Command, Stdio},
     sync::mpsc,
@@ -18,18 +19,34 @@ struct Request {
     pointer: &'static str,
 }
 
-fn prepare(input: &Value) -> Result<Request> {
+fn prepare(input: &Value, modes: &HashMap<String, bool>) -> Result<Request> {
     let provider = input["provider"].as_str().unwrap_or_default();
-    let fim = match input.get("mode").and_then(Value::as_str).unwrap_or("chat") {
-        "chat" => false,
-        "fim" if provider == "ollama" => true,
-        "fim" => return Err("FIM requires Ollama"),
-        _ => return Err("Unknown completion mode"),
-    };
     let model = input["model"]
         .as_str()
         .filter(|s| !s.trim().is_empty())
         .ok_or("Specify a model")?;
+    if provider == "ollama" && model.to_ascii_lowercase().contains("cloud") {
+        return Err("Select a local Ollama model");
+    }
+    let fim = match input.get("mode").and_then(Value::as_str).unwrap_or("chat") {
+        "auto" if provider == "ollama" => match modes.get(model) {
+            Some(&supported) => supported,
+            None => {
+                return Ok(Request {
+                    url: "http://127.0.0.1:11434/api/show".into(),
+                    body: json!({"model":model}),
+                    headers: vec![],
+                    local: true,
+                    markdown: false,
+                    pointer: "/capabilities",
+                });
+            }
+        },
+        "chat" | "auto" => false,
+        "fim" if provider == "ollama" => true,
+        "fim" => return Err("FIM requires Ollama"),
+        _ => return Err("Unknown completion mode"),
+    };
     let filetype = input["filetype"].as_str().unwrap_or_default();
     let markdown = filetype == "markdown";
     let instruction = if markdown {
@@ -55,9 +72,6 @@ fn prepare(input: &Value) -> Result<Request> {
     let mut pointer = "/choices/0/message/content";
     let url: String = match provider {
         "ollama" => {
-            if model.to_ascii_lowercase().contains("cloud") {
-                return Err("Select a local Ollama model");
-            }
             body["stream"] = json!(false);
             body["think"] = json!(false);
             if fim {
@@ -178,7 +192,11 @@ impl Request {
             "--proto",
             "=http,https",
             "--max-time",
-            "20",
+            if self.pointer == "/capabilities" {
+                "2"
+            } else {
+                "20"
+            },
             "--max-filesize",
             "1048576",
             "--write-out",
@@ -281,62 +299,87 @@ fn main() {
         }
         let _ = stdin_tx.send(Event::Exit);
     });
+    let mut modes = HashMap::new();
     let mut active: Option<(u64, Child, Request)> = None;
+    let mut pending: Option<Value> = None;
     for event in rx {
-        let (id, result) = match event {
+        let input: Value = match event {
             Event::Exit => break,
-            Event::Input(input) => {
-                if let Some(cancel) = input["cancel"].as_u64() {
-                    if active.as_ref().is_some_and(|a| a.0 == cancel)
-                        && let Some((_, child, _)) = active.take()
-                    {
-                        stop(child);
-                    }
-                    continue;
-                }
-                let Some(id) = input["id"].as_u64() else {
-                    continue;
-                };
-                if let Some((_, child, _)) = active.take() {
-                    stop(child)
-                }
-                match prepare(&input).and_then(|r| Ok((r.start()?, r))) {
-                    Ok((mut child, request)) => {
-                        let mut stdout = child.stdout.take().unwrap();
-                        let completed = tx.clone();
-                        thread::spawn(move || {
-                            let mut raw = String::new();
-                            let _ = stdout.read_to_string(&mut raw);
-                            let _ = completed.send(Event::Finished(id, raw));
-                        });
-                        active = Some((id, child, request));
-                        continue;
-                    }
-                    Err(e) => (id, Err(e)),
-                }
-            }
+            Event::Input(input) => input,
             Event::Finished(id, raw) => {
                 if active.as_ref().map(|a| a.0) != Some(id) {
                     continue;
                 }
                 let (_, mut child, r) = active.take().unwrap();
-                let result = if child.wait().is_ok_and(|s| s.success()) {
-                    r.parse(&raw)
-                } else {
-                    Err(if r.local {
-                        UNAVAILABLE
+                let success = child.wait().is_ok_and(|s| s.success());
+                if let Some(mut input) = pending.take() {
+                    // Resolve the original request here so cancellation cannot revive stale input.
+                    let metadata = raw
+                        .strip_suffix("\n200")
+                        .and_then(|data| serde_json::from_str::<Value>(data).ok());
+                    if success
+                        && let Some(caps) =
+                            metadata.as_ref().and_then(|v| v["capabilities"].as_array())
+                    {
+                        modes.insert(
+                            r.body["model"].as_str().unwrap().to_owned(),
+                            caps.iter().any(|c| c == "insert"),
+                        );
                     } else {
-                        "Provider connection failed or timed out"
-                    })
-                };
-                (id, result)
+                        input["mode"] = json!("chat");
+                    }
+                    input
+                } else {
+                    let result = if success {
+                        r.parse(&raw)
+                    } else {
+                        Err(if r.local {
+                            UNAVAILABLE
+                        } else {
+                            "Provider connection failed or timed out"
+                        })
+                    };
+                    let reply = match result {
+                        Ok(text) => json!({"id":id,"text":text}),
+                        Err(error) => json!({"id":id,"error":error}),
+                    };
+                    println!("{reply}");
+                    continue;
+                }
             }
         };
-        let reply = match result {
-            Ok(text) => json!({"id":id,"text":text}),
-            Err(error) => json!({"id":id,"error":error}),
+        if let Some(cancel) = input["cancel"].as_u64() {
+            if active.as_ref().is_some_and(|a| a.0 == cancel)
+                && let Some((_, child, _)) = active.take()
+            {
+                stop(child);
+                pending = None;
+            }
+            continue;
+        }
+        let Some(id) = input["id"].as_u64() else {
+            continue;
         };
-        println!("{reply}");
+        if let Some((_, child, _)) = active.take() {
+            stop(child);
+            pending = None;
+        }
+        match prepare(&input, &modes).and_then(|r| Ok((r.start()?, r))) {
+            Ok((mut child, request)) => {
+                let mut stdout = child.stdout.take().unwrap();
+                let completed = tx.clone();
+                thread::spawn(move || {
+                    let mut raw = String::new();
+                    let _ = stdout.read_to_string(&mut raw);
+                    let _ = completed.send(Event::Finished(id, raw));
+                });
+                if request.pointer == "/capabilities" {
+                    pending = Some(input);
+                }
+                active = Some((id, child, request));
+            }
+            Err(error) => println!("{}", json!({"id":id,"error":error})),
+        }
     }
     if let Some((_, child, _)) = active {
         stop(child)

@@ -17,7 +17,7 @@ local config = {
 	models_by_filetype = {
 		markdown = "writer",
 		python = { provider = "openai", model = "cloud" },
-		rust = { provider = "ollama", model = "local", mode = "fim" },
+		rust = { provider = "ollama", model = "local", mode = "auto" },
 		nix = {
 			provider = "custom",
 			model = "other",
@@ -63,7 +63,7 @@ local function test_editor()
 	rawset(functions, "chansend", send)
 	assert(#requests == 3, vim.inspect(requests))
 	local cloud, local_model, custom = unpack(requests)
-	assert(local_model.mode == "fim" and cloud.mode == "chat" and custom.mode == "chat")
+	assert(local_model.mode == "auto" and cloud.mode == "chat" and custom.mode == "chat")
 	assert(cloud.provider == "openai" and cloud.model == "cloud" and cloud.key == "openai-key" and not cloud.endpoint)
 	assert(
 		local_model.provider == "ollama"

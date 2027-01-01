@@ -57,7 +57,25 @@ Both modes show inline suggestions in Neovim. Set `mode` in `setup()` or in a fi
 | Mode | Providers | How it works |
 | --- | --- | --- |
 | `"chat"` (default) | All | Autopilot marks the cursor in the surrounding text and asks the model to return only the insertion. This works well for prose and models that follow instructions. |
+| `"auto"` | All | Use FIM when local Ollama reports the `insert` capability. Otherwise use chat with the same provider and model. |
 | `"fim"` (fill-in-the-middle) | Ollama | The model receives the text on each side of the cursor separately. Try this for code if chat suggestions repeat what you already typed. |
+
+### Automatic mode selection
+
+```lua
+require("autopilot").setup({
+  provider = "ollama",
+  model = "qwen2.5-coder:7b",
+  mode = "auto",
+  models_by_filetype = {
+    markdown = "hence-mini",
+  },
+})
+```
+
+Both models inherit `auto`. On the first request for each Ollama model, Autopilot sends only the model name to local `/api/show`. It checks for `insert` in the reported capabilities and caches the decision until the engine restarts. Restart Neovim after replacing a model under the same tag.
+
+If the check fails or capabilities are missing, that request uses chat and the next request retries detection. Other providers always use chat in automatic mode. A failed FIM completion does not trigger a second completion request. You can still force `"chat"` or `"fim"` for a specific filetype.
 
 ### Fill-in-the-middle completion with Ollama
 

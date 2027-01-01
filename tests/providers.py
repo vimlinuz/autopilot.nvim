@@ -34,7 +34,14 @@ class Handler(BaseHTTPRequestHandler):
         if model == "fenced":
             message["content"] = "```rust\r\n    fn demo() {}\r\n```\r\n"
         part = {"text": "hello"}
-        if self.path.endswith("/api/chat"):
+        if self.path.endswith("/api/show"):
+            assert data == {"model": model}
+            result = {
+                "capabilities": ["insert"] if model == "coder" else ["completion"]
+            }
+            if model == "legacy":
+                result = {}
+        elif self.path.endswith("/api/chat"):
             result = {"message": message}
         elif self.path.endswith("/api/generate"):
             result = {"response": "" if model == "empty" else "&str"}
@@ -183,6 +190,30 @@ os.execv('{shutil.which("curl")}', ['curl',*args])
     print(json.dumps({"cancel": seq - 1}), file=proc.stdin, flush=True)
     assert read()["text"] == "hello"
     assert len(requests) == 17
+    requests.clear()
+    for model, expected in (
+        ("coder", "&str"),
+        ("writer", "hello"),
+        ("coder", "&str"),
+        ("writer", "hello"),
+        ("legacy", "hello"),
+    ):
+        send("ollama", model, mode="auto")
+        assert read()["text"] == expected
+    assert [path.split("/")[-1] for path, _, _ in requests] == [
+        "show",
+        "generate",
+        "show",
+        "chat",
+        "generate",
+        "chat",
+        "show",
+        "chat",
+    ]
+    send("openai", mode="auto")
+    assert read()["text"] == "hello" and len(requests) == 9
+    send("ollama", "demo:cloud", mode="auto")
+    assert "local Ollama" in read()["error"] and len(requests) == 9
     proc.stdin.close()
     assert proc.wait(timeout=3) == 0
 

@@ -362,7 +362,10 @@ function M.stop()
 end
 
 local function validate_mode(route)
-	assert(route.mode == nil or route.mode == "chat" or route.mode == "fim", "Expected mode 'chat' or 'fim'")
+	assert(
+		route.mode == nil or route.mode == "chat" or route.mode == "fim" or route.mode == "auto",
+		"Expected mode 'chat', 'fim' or 'auto'"
+	)
 	assert(route.mode ~= "fim" or route.provider == "ollama", "FIM requires Ollama")
 end
 
