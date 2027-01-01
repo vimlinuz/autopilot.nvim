@@ -112,7 +112,41 @@ Autopilot keeps only the latest edit while waiting. Dismissing the suggestion or
 
 ### Spinner
 
-Set `spinner = true` to show a three-dot animation after the current line and its diagnostics while waiting for a completion. It appears after 180 ms to avoid flashing on fast replies and disappears when the request finishes or is cancelled. The spinner uses the `AutopilotSpinner` highlight group (linked to `Special` by default) and blends with `cursorline`. Set `spinner = false` or omit it to keep it off.
+Set `spinner = "braille"` in `setup()` to choose a theme. Use `true` for `"dots"` or `false` (the default) to hide both animations.
+
+| Theme | Waiting frames | Generating frames |
+| --- | --- | --- |
+| `"dots"` | ` · ` → `· ·` | `●··` → `•●·` → `·•●` |
+| `"braille"` | `⠁` → `⠂` → `⠄` | `⠋` → `⠙` → `⠹` |
+| `"pulse"` | `·` → `∘` | `○` → `◉` → `●` |
+| `"orbit"` | `───` → `─·─` | `●──` → `─●─` → `──●` |
+
+**Waiting** appears only when [debounce](#debounce-and-throttle) has elapsed and throttling still delays the request. It updates every 300 ms. Setting `throttle_ms = 0` skips this phase.
+
+**Generating** takes over immediately when a queued request starts. If no waiting indicator was visible, Autopilot waits 180 ms to avoid flashing on fast replies. Built-in themes update every 100 ms. Both phases appear at the end of the line, blend with `cursorline`, and disappear on completion or cancellation.
+
+#### Custom animation
+
+Supply both phases with a nonempty list of single-line strings and a positive integer interval in milliseconds. Use frames of equal display width to keep the animation steady.
+
+```lua
+require("autopilot").setup({
+  model = "qwen2.5-coder:7b",
+  spinner = {
+    waiting = { frames = { "·", "∘" }, interval = 300 },
+    generating = { frames = { "○", "◉", "●", "◉" }, interval = 100 },
+  },
+})
+```
+
+#### Spinner colors
+
+`AutopilotWaiting` links to `Comment` and `AutopilotSpinner` links to `Special` by default. To customize the colors, set the links after loading your colorscheme.
+
+```lua
+vim.api.nvim_set_hl(0, "AutopilotWaiting", { link = "NonText" })
+vim.api.nvim_set_hl(0, "AutopilotSpinner", { link = "DiagnosticInfo" })
+```
 
 [Back to top](#autopilotnvim)
 

@@ -206,7 +206,26 @@ local function check_file(i)
 end
 assert(not pcall(ap.setup, { throttle_ms = -1 }))
 assert(not pcall(ap.setup, { throttle_ms = 1.5 }))
-ap.setup(config)
+for _, name in ipairs({ "dots", "braille", "pulse", "orbit" }) do
+	ap.setup({ spinner = name })
+end
+assert(not pcall(ap.setup, { spinner = "unknown" }))
+local custom =
+	{ waiting = { frames = { "a", "b" }, interval = 300 }, generating = { frames = { "x", "y" }, interval = 100 } }
+for _, bad in ipairs({
+	{ frames = {}, interval = 100 },
+	{ frames = { "a" }, interval = 0 },
+	{ frames = { "a\nb" }, interval = 100 },
+}) do
+	assert(not pcall(ap.setup, { spinner = { waiting = bad, generating = custom.generating } }))
+end
+ap.setup(vim.tbl_extend("force", config, { spinner = custom }))
+local function check_animation(pattern, hl)
+	local m = marks()
+	assert(#m == 1, vim.inspect(m))
+	local chunk = m[1][4].virt_text[1]
+	assert(chunk[1]:match(pattern) and chunk[2] == hl, vim.inspect(chunk))
+end
 keys("ia")
 later(100, function()
 	assert(#requests == 1)
@@ -217,16 +236,20 @@ later(200, function()
 	keys("c")
 end)
 later(850, function()
+	check_animation("^ [ab]$", "AutopilotWaiting")
 	assert(#requests == 1)
 end)
 later(1200, function()
+	check_animation("^ [xy]$", "AutopilotSpinner")
 	assert(#requests == 2 and requests[2].prefix:sub(-3) == "abc", vim.inspect(requests))
 	keys("d")
 end)
 later(1300, function()
+	check_animation("^ [ab]$", "AutopilotWaiting")
 	ap.dismiss()
 end)
 later(2250, function()
+	assert(#marks() == 0)
 	assert(#requests == 2)
 	requests = {}
 	config.throttle_ms = 0

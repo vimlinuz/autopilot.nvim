@@ -66,12 +66,10 @@ local function valid(s)
 		and vim.deep_equal(api.nvim_win_get_cursor(0), s.pos)
 end
 
-local frames = { "●··", "•●·", "·•●", "··●", "·●•", "●•·" }
-
-local function start_spinner(s)
+local function animate(s, phase, highlight, delay, deadline, finish)
 	local frame = 1
 	local function tick()
-		if current ~= s or not s.pending then
+		if current ~= s or (not deadline and not s.pending) then
 			return
 		end
 		timer = nil
@@ -79,17 +77,30 @@ local function start_spinner(s)
 			M.dismiss()
 			return
 		end
+		local interval = phase.interval
+		if deadline then
+			vim.uv.update_time()
+			interval = math.min(interval, deadline - vim.uv.now())
+			if interval <= 0 then
+				finish()
+				return
+			end
+		end
 		s.spinner = api.nvim_buf_set_extmark(s.buf, ns, s.pos[1] - 1, s.pos[2], {
 			id = s.spinner,
-			virt_text = { { " " .. frames[frame], "AutopilotSpinner" } },
+			virt_text = { { " " .. phase.frames[frame], highlight } },
 			virt_text_pos = "eol",
 			priority = 500,
 			hl_mode = "combine",
 		})
-		frame = frame % #frames + 1
-		timer = vim.defer_fn(tick, 130)
+		frame = frame % #phase.frames + 1
+		timer = vim.defer_fn(tick, interval)
 	end
-	timer = vim.defer_fn(tick, 180)
+	if delay > 0 then
+		timer = vim.defer_fn(tick, delay)
+	else
+		tick()
+	end
 end
 
 local function show(s, text)
@@ -233,6 +244,11 @@ local function file_policy(path)
 end
 
 local function request(s)
+	local was_waiting = s.spinner ~= nil
+	if was_waiting then
+		api.nvim_buf_del_extmark(s.buf, ns, s.spinner)
+		s.spinner = nil
+	end
 	if not valid(s) then
 		return
 	end
@@ -286,7 +302,7 @@ local function request(s)
 		vim.uv.update_time()
 		next_request_ms = vim.uv.now() + opts.throttle_ms
 		if opts.spinner then
-			start_spinner(s)
+			animate(s, opts.spinner.generating, "AutopilotSpinner", was_waiting and 0 or 180)
 		end
 	end
 end
@@ -315,13 +331,24 @@ local function schedule()
 	end
 	local s = snapshot()
 	vim.uv.update_time()
-	local delay = math.max(opts.debounce_ms, next_request_ms - vim.uv.now())
+	local deadline = next_request_ms
+	local delay = math.max(opts.debounce_ms, deadline - vim.uv.now())
+	local waiting = opts.spinner and delay > opts.debounce_ms
 	timer = vim.defer_fn(function()
-		if current == s then
-			timer = nil
+		if current ~= s then
+			return
+		end
+		timer = nil
+		if waiting then
+			if valid(s) and file_policy(s.path) then
+				animate(s, opts.spinner.waiting, "AutopilotWaiting", 0, deadline, function()
+					request(s)
+				end)
+			end
+		else
 			request(s)
 		end
-	end, delay)
+	end, waiting and opts.debounce_ms or delay)
 end
 
 function M.accept(kind)
@@ -397,6 +424,7 @@ function M.setup(config)
 		exclude = { "gitcommit", "gitrebase", "dotenv" },
 		mappings = { accept = "<M-a>", word = "<M-w>", line = "<M-l>", dismiss = "<M-e>" },
 	}, config or {})
+	opts.spinner = require("autopilot.spinner")(opts.spinner)
 	local throttle = opts.throttle_ms
 	assert(
 		type(throttle) == "number" and throttle >= 0 and throttle % 1 == 0,
@@ -454,6 +482,7 @@ function M.setup(config)
 		api.nvim_create_autocmd(events, { group = group, callback = fn })
 	end
 	local function highlight()
+		api.nvim_set_hl(0, "AutopilotWaiting", { default = true, link = "Comment" })
 		api.nvim_set_hl(0, "AutopilotSpinner", { default = true, link = "Special" })
 	end
 	highlight()
