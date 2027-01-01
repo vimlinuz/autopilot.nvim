@@ -271,7 +271,7 @@ local function request(s)
 		id = s.id,
 		provider = provider,
 		model = model,
-		mode = route.mode or "chat",
+		mode = route.mode or "auto",
 		filetype = s.filetype,
 		endpoint = provider == "custom" and route.endpoint or nil,
 		key = key,

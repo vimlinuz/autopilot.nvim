@@ -28,7 +28,7 @@ fn prepare(input: &Value, modes: &HashMap<String, bool>) -> Result<Request> {
     if provider == "ollama" && model.to_ascii_lowercase().contains("cloud") {
         return Err("Select a local Ollama model");
     }
-    let fim = match input.get("mode").and_then(Value::as_str).unwrap_or("chat") {
+    let fim = match input.get("mode").and_then(Value::as_str).unwrap_or("auto") {
         "auto" if provider == "ollama" => match modes.get(model) {
             Some(&supported) => supported,
             None => {

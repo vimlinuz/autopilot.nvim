@@ -124,7 +124,7 @@ os.execv('{shutil.which("curl")}', ['curl',*args])
         "anthropic": "api.anthropic.com/v1/messages",
         "gemini": "generativelanguage.googleapis.com/v1beta/models/demo:generateContent",
     }.items():
-        send(provider)
+        send(provider, mode="chat")
         reply = read()
         assert reply.get("text") == "hello", (provider, reply)
         url, h, d = requests[-1]
@@ -166,11 +166,11 @@ os.execv('{shutil.which("curl")}', ['curl',*args])
     assert "stop" not in requests[-1][2]["options"]
     send("openai", mode="fim")
     assert "Ollama" in read()["error"]
-    send("ollama", "fenced")
+    send("ollama", "fenced", mode="chat")
     assert read()["text"] == "    fn demo() {}"
-    send("ollama", "fenced", filetype="markdown")
+    send("ollama", "fenced", mode="chat", filetype="markdown")
     assert read()["text"] == "```rust\n    fn demo() {}\n```\n"
-    send("ollama", "slow")
+    send("ollama", "slow", mode="chat")
     assert started.wait(2)
     print(json.dumps({"cancel": seq}), file=proc.stdin, flush=True)
     time.sleep(0.6)
@@ -182,7 +182,7 @@ os.execv('{shutil.which("curl")}', ['curl',*args])
         "demo:cloud": "local Ollama",
         "": "Specify a model",
     }.items():
-        send("ollama", model)
+        send("ollama", model, mode="chat")
         assert expected in read()["error"]
     send("groq", key="synthetic\ninvalid")
     assert "key" in read()["error"]
@@ -198,7 +198,7 @@ os.execv('{shutil.which("curl")}', ['curl',*args])
         ("writer", "hello"),
         ("legacy", "hello"),
     ):
-        send("ollama", model, mode="auto")
+        send("ollama", model)
         assert read()["text"] == expected
     assert [path.split("/")[-1] for path, _, _ in requests] == [
         "show",
@@ -210,10 +210,14 @@ os.execv('{shutil.which("curl")}', ['curl',*args])
         "show",
         "chat",
     ]
-    send("openai", mode="auto")
+    send("openai")
     assert read()["text"] == "hello" and len(requests) == 9
     send("ollama", "demo:cloud", mode="auto")
     assert "local Ollama" in read()["error"] and len(requests) == 9
+    send("ollama", "coder", mode="chat")
+    assert read()["text"] == "hello"
+    send("ollama", "coder", mode="auto")
+    assert read()["text"] == "&str"
     proc.stdin.close()
     assert proc.wait(timeout=3) == 0
 

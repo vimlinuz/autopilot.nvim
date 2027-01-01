@@ -28,9 +28,9 @@ require("autopilot").setup({
 
 In an empty Lua buffer, type `local function double(x)`, press Enter and pause. Review the gray suggestion. Use Alt-w for the next whitespace-delimited word, Alt-l through the next newline, Alt-a for everything remaining or Alt-e to dismiss. Escape clears the preview. Actual output depends on the model.
 
-By default, Ollama uses [native chat](https://docs.ollama.com/api/chat) at `http://127.0.0.1:11434/api/chat` without credentials, proxies or cloud fallback. Tags containing `cloud` are rejected. Use a trusted local daemon with locally stored weights. The plugin cannot control upstream routing by a server. If unavailable, check the service and port. A 404 usually means the exact model tag needs to be pulled.
+Autopilot connects to Ollama at `http://127.0.0.1:11434` without credentials, proxies or cloud fallback. Tags containing `cloud` are rejected. Use a trusted local daemon with locally stored weights. The plugin cannot control upstream routing by a server. If unavailable, check the service and port. A 404 usually means the exact model tag needs to be pulled.
 
-Autopilot sends `"think": false` with every Ollama request to keep inline completions fast. No extra Neovim configuration is needed. If a model produces only thinking output and leaves `message.content` empty, Autopilot reports `Missing or oversized completion`. To check how your model responds with thinking disabled, run `ollama run hence-mini --think=false` using your installed model tag.
+Autopilot sends `"think": false` with every Ollama completion request to keep inline completions fast. No extra Neovim configuration is needed. If a model produces only thinking output and leaves `message.content` empty, Autopilot reports `Missing or oversized completion`. To check how your model responds with thinking disabled, run `ollama run hence-mini --think=false` using your installed model tag.
 
 ## Choose a model by filetype
 
@@ -56,8 +56,8 @@ Both modes show inline suggestions in Neovim. Set `mode` in `setup()` or in a fi
 
 | Mode | Providers | How it works |
 | --- | --- | --- |
-| `"chat"` (default) | All | Autopilot marks the cursor in the surrounding text and asks the model to return only the insertion. This works well for prose and models that follow instructions. |
-| `"auto"` | All | Use FIM when local Ollama reports the `insert` capability. Otherwise use chat with the same provider and model. |
+| `"chat"` | All | Autopilot marks the cursor in the surrounding text and asks the model to return only the insertion. This works well for prose and models that follow instructions. |
+| `"auto"` (default) | All | Use FIM when local Ollama reports the `insert` capability. Otherwise use chat with the same provider and model. |
 | `"fim"` (fill-in-the-middle) | Ollama | The model receives the text on each side of the cursor separately. Try this for code if chat suggestions repeat what you already typed. |
 
 ### Automatic mode selection
@@ -73,7 +73,7 @@ require("autopilot").setup({
 })
 ```
 
-Both models inherit `auto`. On the first request for each Ollama model, Autopilot sends only the model name to local `/api/show`. It checks for `insert` in the reported capabilities and caches the decision until the engine restarts. Restart Neovim after replacing a model under the same tag.
+You can omit `mode = "auto"` for the same behavior. Both models use automatic selection. On the first request for each Ollama model, Autopilot sends only the model name to local `/api/show`. It checks for `insert` in the reported capabilities and caches the decision until the engine restarts. Restart Neovim after replacing a model under the same tag.
 
 If the check fails or capabilities are missing, that request uses chat and the next request retries detection. Other providers always use chat in automatic mode. A failed FIM completion does not trigger a second completion request. You can still force `"chat"` or `"fim"` for a specific filetype.
 
@@ -94,7 +94,7 @@ require("autopilot").setup({
 })
 ```
 
-Chat remains the default. String overrides inherit the top-level mode, so use a table for Markdown as shown above. Table overrides and sensitive-file model pins default to chat. To enable FIM only for Rust, omit the top-level mode and add `rust = { provider = "ollama", model = "qwen2.5-coder:7b", mode = "fim" }` under `models_by_filetype`.
+String overrides inherit the top-level mode, so use a table for Markdown as shown above. Table overrides and sensitive-file model pins default to `auto`. To enable FIM only for Rust, set the top-level mode to `"chat"` and add `rust = { provider = "ollama", model = "qwen2.5-coder:7b", mode = "fim" }` under `models_by_filetype`.
 
 FIM sends the text before and after the cursor separately as `prompt` and `suffix` to local Ollama at `/api/generate`. It skips chat instructions. At the end of a buffer, Autopilot supplies a newline as the suffix to activate Qwen's FIM template. This newline is only part of the request.
 
