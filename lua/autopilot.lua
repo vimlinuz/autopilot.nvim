@@ -166,6 +166,12 @@ local function animate(s, phase, highlight, delay, deadline, finish)
 	end
 end
 
+local function select_choice(s, index)
+	s.index = index
+	s.available = s.choices[index]
+	show(s, s.available)
+end
+
 local function receive(line)
 	local ok, r = pcall(vim.json.decode, line)
 	local s = current
@@ -181,16 +187,29 @@ local function receive(line)
 		s.spinner = nil
 	end
 	if r.error or r.text == "" then
-		M.dismiss()
-	end
-	if r.error then
-		warn(r.error)
+		if s.choices and #s.choices > 0 then
+			stop_timer()
+			s.pending, s.revealing = false, false
+			select_choice(s, #s.choices)
+		else
+			M.dismiss()
+		end
+		if r.error then
+			warn(r.error)
+		end
 		return
 	end
 	last_error = nil
-	if r.text ~= "" then
-		reveal(s, r.text)
+	if s.choices and not s.pending then
+		if vim.tbl_contains(s.choices, r.text) then
+			stop_timer()
+			s.revealing = false
+			select_choice(s, #s.choices)
+			return
+		end
+		table.insert(s.choices, r.text)
 	end
+	reveal(s, r.text)
 end
 
 local function start()
@@ -273,7 +292,7 @@ local function file_policy(path)
 		local root = vim.fs.root(path, ".git") or vim.fn.getcwd()
 		local relative = path:sub(1, #root + 1) == root .. "/" and path:sub(#root + 2)
 		local model = overrides[path] or overrides[relative] or overrides[vim.fs.basename(path)] or policy.ollama_model
-		return true, { provider = "ollama", model = model }
+		return true, { provider = "ollama", model = model, options = policy.options }
 	end
 	if sensitive_target then
 		return false
@@ -288,7 +307,7 @@ local function file_policy(path)
 		local exact = type(entry) == "string" and entry or entry.path
 		if exact == name or exact == path or (exact:find("/", 1, true) and root .. "/" .. exact == path) then
 			if type(entry) == "table" then
-				return true, { provider = "ollama", model = entry.ollama_model }
+				return true, { provider = "ollama", model = entry.ollama_model, options = entry.options }
 			end
 			allowed = true
 		end
@@ -336,9 +355,14 @@ local function request(s)
 	if stream == nil then
 		stream = opts.stream
 	end
+	local options = route.options
+	if s.index and s.index > 1 and provider == "ollama" then
+		options = vim.tbl_extend("keep", options or {}, { temperature = 0.6 })
+	end
 	local ok, payload = pcall(vim.json.encode, {
 		id = s.id,
 		provider = provider,
+		options = options,
 		model = model,
 		stream = stream,
 		mode = route.mode or "auto",
@@ -381,6 +405,32 @@ local function snapshot()
 	return current
 end
 
+local function queue(s, debounce)
+	vim.uv.update_time()
+	local function generate()
+		request(s)
+		if current == s and not s.pending and s.index and s.index > 1 then
+			select_choice(s, #s.choices)
+		end
+	end
+	local deadline = next_request_ms
+	local delay = math.max(debounce, deadline - vim.uv.now())
+	local waiting = opts.spinner and delay > debounce
+	timer = vim.defer_fn(function()
+		if current ~= s then
+			return
+		end
+		timer = nil
+		if waiting then
+			if valid(s) and file_policy(s.path) then
+				animate(s, opts.spinner.waiting, "AutopilotWaiting", 0, deadline, generate)
+			end
+		else
+			generate()
+		end
+	end, waiting and debounce or delay)
+end
+
 local function schedule()
 	if valid(current) then
 		return
@@ -390,25 +440,38 @@ local function schedule()
 		return
 	end
 	local s = snapshot()
-	vim.uv.update_time()
-	local deadline = next_request_ms
-	local delay = math.max(opts.debounce_ms, deadline - vim.uv.now())
-	local waiting = opts.spinner and delay > opts.debounce_ms
-	timer = vim.defer_fn(function()
-		if current ~= s then
-			return
-		end
-		timer = nil
-		if waiting then
-			if valid(s) and file_policy(s.path) then
-				animate(s, opts.spinner.waiting, "AutopilotWaiting", 0, deadline, function()
-					request(s)
-				end)
-			end
-		else
-			request(s)
-		end
-	end, waiting and opts.debounce_ms or delay)
+	if opts.n_completions > 1 then
+		s.choices, s.index = {}, 1
+	end
+	queue(s, opts.debounce_ms)
+end
+
+local function cycle(step)
+	local s = current
+	if not valid(s) or not s.choices or #s.choices == 0 then
+		return
+	end
+	local choices, index = s.choices, s.index
+	if index > #choices and step > 0 then
+		return
+	end
+	M.dismiss()
+	local next_state = snapshot()
+	next_state.choices = choices
+	if step > 0 and index == #choices and index < opts.n_completions then
+		next_state.index = index + 1
+		queue(next_state, 0)
+	else
+		select_choice(next_state, (index - 1 + step) % #choices + 1)
+	end
+end
+
+function M.next()
+	cycle(1)
+end
+
+function M.prev()
+	cycle(-1)
 end
 
 -- Mask only the inserted bytes, uncovering the editor's own syntax colors.
@@ -529,6 +592,7 @@ function M.setup(config)
 		provider = "ollama",
 		binary = "autopilot-nvim",
 		stream = true,
+		n_completions = 1,
 		chat = { context_order = "prefix_first", include_examples = false },
 		fim = { language_hint = false, indentation_hint = false },
 		accept_animation = { enabled = true, duration = 160, fps = 60 },
@@ -542,8 +606,22 @@ function M.setup(config)
 		allow_sensitive_files = false,
 		extra_sensitive_patterns = {},
 		exclude = { "gitcommit", "gitrebase", "dotenv" },
-		mappings = { accept = "<M-a>", word = "<M-w>", line = "<M-l>", dismiss = "<M-e>" },
-	}, config or {})
+		mappings = {
+			accept = "<M-a>",
+			word = "<M-w>",
+			line = "<M-l>",
+			dismiss = "<M-e>",
+			next = "<M-]>",
+			prev = "<M-[>",
+		},
+	}, vim.deepcopy(config or {}))
+	assert(
+		type(opts.n_completions) == "number" and opts.n_completions >= 1 and opts.n_completions % 1 == 0,
+		"n_completions must be a positive integer"
+	)
+	if opts.n_completions == 1 then
+		opts.mappings.next, opts.mappings.prev = nil, nil
+	end
 	assert(
 		type(opts.chat) == "table"
 			and (opts.chat.context_order == "prefix_first" or opts.chat.context_order == "suffix_first")
@@ -578,8 +656,14 @@ function M.setup(config)
 		local pattern = (glob:find("/", 1, true) and glob:sub(1, 1) ~= "/") and "**/" .. glob or glob
 		table.insert(opts.sensitive_globs, vim.regex([[\c]] .. vim.fn.glob2regpat(pattern)))
 	end
+	local options = require("autopilot.options")
+	opts.options = options(opts.provider, opts.options)
+	local function resolve(provider, settings)
+		return options(provider, settings, provider == opts.provider and opts.options or nil)
+	end
 	local policy = opts.allow_sensitive_files
 	if type(policy) == "table" and policy.ollama_model ~= nil then
+		policy.options = resolve("ollama", policy.options)
 		assert(type(policy.ollama_model) == "string" and policy.ollama_model:find("%S"), "Expected an Ollama model")
 		assert(policy.overrides == nil or type(policy.overrides) == "table", "Expected a table of model overrides")
 		for path, model in pairs(policy.overrides or {}) do
@@ -599,6 +683,7 @@ function M.setup(config)
 						and entry.ollama_model:find("%S"),
 					"Expected a filename or { path, ollama_model }"
 				)
+				entry.options = resolve("ollama", entry.options)
 			end
 		end
 	end
@@ -612,6 +697,7 @@ function M.setup(config)
 			)
 			assert(override.provider == "ollama" or keys[override.provider], message .. ": unknown provider")
 			validate_route(override)
+			override.options = resolve(override.provider, override.options)
 			if override.provider == "custom" then
 				assert(
 					type(override.endpoint) == "string" and override.endpoint:find("%S"),
@@ -635,9 +721,10 @@ function M.setup(config)
 	on("VimLeavePre", M.stop)
 	for action, lhs in pairs(opts.mappings) do
 		if lhs and vim.fn.maparg(lhs, "i") == "" then
-			local fn = action == "dismiss" and M.dismiss or function()
-				M.accept(action)
-			end
+			local fn = ({ dismiss = M.dismiss, next = M.next, prev = M.prev })[action]
+				or function()
+					M.accept(action)
+				end
 			vim.keymap.set("i", lhs, fn, { desc = "Autopilot " .. action })
 			bindings[lhs] = fn
 		end

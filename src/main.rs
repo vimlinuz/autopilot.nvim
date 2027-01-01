@@ -21,6 +21,33 @@ struct Request {
     pointer: &'static str,
 }
 
+fn generation_options(provider: &str, input: &Value, body: &mut Value) -> Result<()> {
+    let Some(options) = input.get("options") else {
+        return Ok(());
+    };
+    for (name, value) in options.as_object().ok_or("Invalid generation options")? {
+        let field = match (provider, name.as_str()) {
+            ("gemini", "top_p") => "topP",
+            ("gemini", "top_k") => "topK",
+            ("gemini", "max_output_tokens") => "maxOutputTokens",
+            ("gemini", "stop") => "stopSequences",
+            ("anthropic", "stop") => "stop_sequences",
+            ("ollama", "num_predict")
+            | ("ollama" | "anthropic" | "openrouter", "top_k")
+            | ("anthropic" | "openrouter" | "custom", "max_tokens")
+            | ("openai" | "groq", "max_completion_tokens")
+            | (_, "temperature" | "top_p" | "stop") => name,
+            _ => return Err("Unsupported generation option"),
+        };
+        match provider {
+            "ollama" => body["options"][field] = value.clone(),
+            "gemini" => body["generationConfig"][field] = value.clone(),
+            _ => body[field] = value.clone(),
+        }
+    }
+    Ok(())
+}
+
 fn chat_prompt(input: &Value, filetype: &str) -> String {
     let instruction = if filetype == "markdown" {
         "Continue the Markdown document at <cursor>. Match the surrounding language, style and formatting. Return only a short insertion, including any necessary leading space, without repeating context or adding commentary.".to_owned()
@@ -127,8 +154,17 @@ fn prepare(input: &Value, modes: &HashMap<String, bool>) -> Result<Request> {
                     "suffix": suffix, "think": false,
                     "options": {"temperature": 0, "num_predict": 64}
                 });
+                generation_options(provider, input, &mut body)?;
                 if let Some(close @ (')' | ']' | '}')) = suffix.chars().next() {
-                    body["options"]["stop"] = json!([close]);
+                    let stops = &mut body["options"]["stop"];
+                    if stops.is_null() {
+                        *stops = json!([]);
+                    }
+                    let stops = stops.as_array_mut().ok_or("Invalid stop sequences")?;
+                    let close = json!(close);
+                    if !stops.contains(&close) {
+                        stops.push(close);
+                    }
                 }
                 pointer = "/response";
                 "http://127.0.0.1:11434/api/generate".into()
@@ -181,6 +217,9 @@ fn prepare(input: &Value, modes: &HashMap<String, bool>) -> Result<Request> {
             .into()
         }
     };
+    if !fim {
+        generation_options(provider, input, &mut body)?;
+    }
     if url.chars().any(char::is_control) || url.contains('@') {
         return Err("Invalid endpoint");
     }

@@ -53,7 +53,18 @@ assert(not pcall(ap.setup, { context_window = 0 }))
 assert(
 	not pcall(ap.setup, { models_by_filetype = { lua = { provider = "ollama", model = "demo", context_ratio = 1.1 } } })
 )
+for _, invalid in ipairs({
+	{ endpoint = "bad" },
+	{ num_predict = -1 },
+	{ top_p = 2 },
+	{ stop = { "" } },
+	{ top_k = 1.5 },
+}) do
+	assert(not pcall(ap.setup, { options = invalid }))
+end
+assert(not pcall(ap.setup, { provider = "openai", options = { num_predict = 32 } }))
 local config = {
+	options = { temperature = 0.2, max_tokens = 80 },
 	chat = { context_order = "suffix_first" },
 	binary = vim.fn.getcwd() .. "/result/bin/autopilot-nvim",
 	provider = "custom",
@@ -74,6 +85,7 @@ local config = {
 		nix = {
 			provider = "custom",
 			model = "other",
+			options = { temperature = 0 },
 			endpoint = vim.env.MOCK .. "/other",
 			api_key = function(provider)
 				return provider .. "-key"
@@ -116,6 +128,8 @@ local function test_editor()
 	rawset(functions, "chansend", send)
 	assert(#requests == 3, vim.inspect(requests))
 	local cloud, local_model, custom = unpack(requests)
+	assert(not cloud.options and not local_model.options)
+	assert(custom.options.temperature == 0 and custom.options.max_tokens == 80)
 	assert(cloud.chat.context_order == "suffix_first" and local_model.chat.include_examples == false)
 	assert(cloud.stream == false and local_model.stream and custom.stream)
 	assert(#cloud.prefix > 3 and local_model.prefix == cloud.prefix:sub(-3))
@@ -244,6 +258,7 @@ local function check_file(i)
 			end
 			settings.allow_sensitive_files = {
 				ollama_model = "sensitive-model",
+				options = { num_predict = 32 },
 				overrides = {
 					[".env"] = "env-model",
 					["credentials.json"] = "credentials-model",
@@ -261,6 +276,9 @@ local function check_file(i)
 			local payload = table.remove(requests)
 			assert(payload and payload.model == case[2] and payload.stream == false, case[1])
 			if case[2] ~= "cloud" then
+				if case[4] == "local" or case[4] == "include-dotenv" then
+					assert(vim.deep_equal(payload.options, { num_predict = 32 }))
+				end
 				assert(payload.provider == "ollama" and not payload.key and not payload.endpoint)
 			end
 		end

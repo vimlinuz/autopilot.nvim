@@ -10,6 +10,7 @@ Inline AI completions for Neovim 0.10+. Use local Ollama models or an API provid
 | -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Use Qwen for code and a writing model for Markdown | [Models by filetype](#choose-a-model-by-filetype)                                                                                                              |
 | Connect an API or mix local and cloud models       | [Providers and keys](#choose-a-provider) · [Providers by filetype](#choose-a-provider-by-filetype) · [Custom endpoint](#custom-endpoint)                       |
+| Tune randomness, output length and stop sequences | [Generation options](docs/generation.md) |
 | Control what the model sees                        | [Context window](#context-window) · [Privacy and limits](#privacy-and-limits)                                                                                  |
 | Keep secrets local                                 | [Blocked files](#sensitive-files) · [Allow one file](#allow-one-sensitive-file-with-a-local-model) · [Use Ollama for all](#use-ollama-for-all-sensitive-files) |
 | Tune inline suggestions                            | [Auto, chat and FIM](#choosing-a-completion-mode) · [Spinner](#spinner) · [Keymaps](#keymaps)                                                                  |
@@ -82,6 +83,7 @@ Call `setup()` once with the settings you need. Each full example below is an al
 | `chat`                     | `{ context_order = "prefix_first", include_examples = false }` | [Change chat context order and add examples](#chat-prompts)                                     |
 | `fim`                      | `{ language_hint = false, indentation_hint = false }`          | [Add language and indentation hints to FIM requests](#fim-hints)                                |
 | `stream`                   | `true`                                                         | [Show suggestions as they arrive](#streaming-completions)                                       |
+| `options` | Provider and mode defaults | [Generation parameters by provider and filetype](docs/generation.md) |
 | `context_window`           | `4096`                                                         | [Characters around the cursor](#context-window)                                                 |
 | `context_ratio`            | `0.75`                                                         | Share reserved for text before the cursor                                                       |
 | `debounce_ms`              | `350`                                                          | Wait after typing or moving before requesting a completion                                      |
