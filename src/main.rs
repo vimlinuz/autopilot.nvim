@@ -43,6 +43,7 @@ fn prepare(input: &Value) -> Result<Request> {
                 return Err("Select a local Ollama model");
             }
             body["stream"] = json!(false);
+            body["think"] = json!(false);
             pointer = "/message/content";
             "http://127.0.0.1:11434/api/chat".into()
         }

@@ -30,6 +30,8 @@ In an empty Lua buffer, type `local function double(x)`, press Enter and pause. 
 
 Ollama uses [native chat](https://docs.ollama.com/api/chat) at `http://127.0.0.1:11434/api/chat` without credentials, proxies or cloud fallback. Tags containing `cloud` are rejected. Use a trusted local daemon with locally stored weights. The plugin cannot control upstream routing by a server. If unavailable, check the service and port. A 404 usually means the exact model tag needs to be pulled.
 
+Autopilot sends `"think": false` with every Ollama request to keep inline completions fast. No extra Neovim configuration is needed. If a model produces only thinking output and leaves `message.content` empty, Autopilot reports `Missing or oversized completion`. To check how your model responds with thinking disabled, run `ollama run hence-mini --think=false` using your installed model tag.
+
 ## Choose a provider
 
 Call setup with one provider and an explicit model supported by your account. For example, with `OPENAI_API_KEY` already in Neovim's environment:

@@ -127,6 +127,7 @@ os.execv('{shutil.which("curl")}', ['curl',*args])
             prompt = d["messages"][0]["content"]
             if provider == "ollama":
                 assert not auth and d["stream"] is False
+                assert d["think"] is False
             elif provider == "anthropic":
                 assert (
                     auth == {"x-api-key": "synthetic"}
