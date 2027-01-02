@@ -160,6 +160,8 @@ os.execv('{shutil.which("curl")}', ['curl',*args])
         "openrouter": "openrouter.ai/api/v1/chat/completions",
         "custom": base.split("//")[1] + "/chat?synthetic",
         "ollama": "127.0.0.1:11434/api/chat",
+        "opencode": "opencode.ai/inference/openai/v1/chat/completions",
+        "opencode-go": "opencode.ai/inference/go/openai/v1/chat/completions",
         "anthropic": "api.anthropic.com/v1/messages",
         "gemini": "generativelanguage.googleapis.com/v1beta/models/demo:generateContent",
     }.items():
@@ -234,6 +236,8 @@ os.execv('{shutil.which("curl")}', ['curl',*args])
         "openrouter": "max_tokens",
         "anthropic": "max_tokens",
         "custom": "max_tokens",
+        "opencode": "max_tokens",
+        "opencode-go": "max_tokens",
         "gemini": "max_output_tokens",
     }.items():
         send(provider, options={limit: 42, "top_p": 0.9, "stop": ["END"]})
@@ -283,10 +287,16 @@ os.execv('{shutil.which("curl")}', ['curl',*args])
         assert expected in read()["error"]
     send("groq", key="synthetic\ninvalid")
     assert "key" in read()["error"]
+    before_free = len(requests)
+    for provider in ("opencode", "opencode-go"):
+        for model in ("big-pickle", "demo-free"):
+            send(provider, model)
+            assert "OpenCode client" in read()["error"]
+    assert len(requests) == before_free
     send("openai", "slow")
     print(json.dumps({"cancel": seq - 1}), file=proc.stdin, flush=True)
     assert read()["text"] == "hello"
-    assert len(requests) == 40
+    assert len(requests) == 46
     requests.clear()
     for model, expected in (
         ("coder", "&str"),
@@ -332,6 +342,8 @@ os.execv('{shutil.which("curl")}', ['curl',*args])
         ("deepseek", "fim"),
         ("custom", "chat"),
         ("anthropic", "chat"),
+        ("opencode", "chat"),
+        ("opencode-go", "chat"),
         ("gemini", "chat"),
     ):
         send(provider, "live", mode=mode, stream=True)

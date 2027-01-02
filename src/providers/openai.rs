@@ -17,6 +17,8 @@ pub(super) fn prepare(
         "openai" => "https://api.openai.com/v1/chat/completions",
         "groq" => "https://api.groq.com/openai/v1/chat/completions",
         "openrouter" => "https://openrouter.ai/api/v1/chat/completions",
+        "opencode" => "https://opencode.ai/inference/openai/v1/chat/completions",
+        "opencode-go" => "https://opencode.ai/inference/go/openai/v1/chat/completions",
         "custom" => input["endpoint"]
             .as_str()
             .filter(|s| {

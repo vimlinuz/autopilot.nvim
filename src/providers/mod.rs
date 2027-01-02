@@ -72,7 +72,11 @@ fn generation_options(provider: &str, input: &Value, body: &mut Value) -> Result
             ("anthropic", "stop") => "stop_sequences",
             ("ollama", "num_predict")
             | ("ollama" | "anthropic" | "openrouter", "top_k")
-            | ("anthropic" | "openrouter" | "mistral" | "deepseek" | "custom", "max_tokens")
+            | (
+                "anthropic" | "openrouter" | "mistral" | "deepseek" | "opencode" | "opencode-go"
+                | "custom",
+                "max_tokens",
+            )
             | ("openai" | "groq", "max_completion_tokens")
             | (_, "temperature" | "top_p" | "stop") => name,
             _ => return Err("Unsupported generation option"),
@@ -120,6 +124,11 @@ pub fn prepare(input: &Value, modes: &HashMap<String, bool>) -> Result<Request> 
         }
         _ => return Err("Unknown completion mode"),
     };
+    if matches!(provider, "opencode" | "opencode-go")
+        && (model == "big-pickle" || model.ends_with("-free"))
+    {
+        return Err("Free chat models require the OpenCode client");
+    }
     let key = input["key"].as_str().unwrap_or_default();
     if key.is_empty() || !key.bytes().all(|c| c.is_ascii_graphic()) {
         return Err("Missing or invalid API key for selected provider");
