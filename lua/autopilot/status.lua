@@ -89,6 +89,7 @@ return function(opts, runtime, sensitive, request_state)
 		row("FIM support", support)
 		row("Sensitive file", secret and "Yes" or "No")
 		row("Request", request_state(buf))
+		row("First text", last and last.first_ms and last.first_ms .. " ms")
 		row("Last latency", last and last.ms .. " ms")
 		api.nvim_echo({ { table.concat(lines, "\n") } }, true, {})
 	end

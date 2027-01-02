@@ -103,6 +103,9 @@ local function receive(line)
 	if r.error or r.text == "" or r.partial ~= true then
 		finish_request(s, r.error and "Failed" or "Finished")
 	end
+	if not s.first_ms and not r.error and r.text and r.text ~= "" then
+		s.first_ms = math.floor((vim.uv.hrtime() - s.started) / 1e6)
+	end
 	if not s.pending and not r.error then
 		runtime.last = {
 			provider = s.route.provider,
@@ -110,6 +113,7 @@ local function receive(line)
 			mode = s.route.mode or "auto",
 			actual = r.mode,
 			support = r.fim_supported,
+			first_ms = s.first_ms,
 			ms = math.floor((vim.uv.hrtime() - s.started) / 1e6),
 		}
 	end

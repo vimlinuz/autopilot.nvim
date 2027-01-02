@@ -51,6 +51,9 @@ rawset(vim.fn, "chansend", function(_, data)
 		local line = vim.json.encode({ id = request.id, text = "ntln!()\nnext" })
 		reply(9999, { line:sub(1, 5) })
 		reply(9999, { line:sub(6), "" })
+		if requests == 1 then
+			assert(vim.fn.execute("Autopilot status"):match("First text%s+%d+ ms"))
+		end
 	end)
 	return 1
 end)

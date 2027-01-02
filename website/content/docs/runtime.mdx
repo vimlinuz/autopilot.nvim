@@ -102,4 +102,4 @@ Ollama auto mode shows the actual mode after a successful completion. FIM suppor
 
 For Mistral, DeepSeek and `custom`, model FIM support stays `Unknown` because Autopilot cannot detect whether the server uses the suffix. For custom providers the mode command keeps the configured endpoint URL.
 
-Latency measures dispatch through the final response, including any capability lookup. It excludes debounce and throttle waits. The last result appears when the most recent successful request matches the current provider, model and configured mode. Rebuild the Rust engine along with updating Lua to see Ollama mode details.
+**First text** measures time from dispatch to the first nonempty completion chunk. **Last latency** measures dispatch through the final response, including any capability lookup. Both exclude debounce and throttle waits. The last result appears when the most recent successful request matches the current provider, model and configured mode. Rebuild the Rust engine along with updating Lua to see Ollama mode details.
