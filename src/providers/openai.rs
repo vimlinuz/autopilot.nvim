@@ -1,0 +1,34 @@
+use super::{Request, Response, Result};
+use serde_json::{Value, json};
+
+pub(super) fn prepare(
+    input: &Value,
+    provider: &str,
+    model: &str,
+    key: &str,
+    prompt: &str,
+) -> Result<Request> {
+    let url = match provider {
+        "openai" => "https://api.openai.com/v1/chat/completions",
+        "groq" => "https://api.groq.com/openai/v1/chat/completions",
+        "openrouter" => "https://openrouter.ai/api/v1/chat/completions",
+        "custom" => input["endpoint"]
+            .as_str()
+            .filter(|s| {
+                s.starts_with("https://")
+                    || s.strip_prefix("http://127.0.0.1:")
+                        .and_then(|x| x.split('/').next())
+                        .is_some_and(|p| p.parse::<u16>().is_ok())
+            })
+            .ok_or("Set a custom HTTPS endpoint or HTTP loopback port")?,
+        _ => return Err("Unknown provider"),
+    };
+    let body = json!({"model":model,"messages":[{"role":"user","content":prompt}]});
+    let mut request = Request::new(input, url.into(), body, Response::OpenAi);
+    request.headers.push(format!("Authorization: Bearer {key}"));
+    Ok(request)
+}
+
+pub(super) fn delta(event: &Value, mut append: impl FnMut(&Value)) {
+    append(&event["choices"][0]["delta"]["content"]);
+}

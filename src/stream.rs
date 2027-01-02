@@ -24,7 +24,7 @@ impl Stream {
     ) -> Result<()> {
         let line = line.trim_end_matches(['\r', '\n']);
         let event;
-        let payload = if request.local {
+        let payload = if request.response.local() {
             if line.is_empty() {
                 return Ok(());
             }
@@ -49,28 +49,7 @@ impl Stream {
             return Err("Provider stream failed");
         }
         let old = self.text.len();
-        match request.pointer {
-            "/choices/0/message/content" => self.append(&v["choices"][0]["delta"]["content"]),
-            "/content/0/text" => {
-                if v["delta"]["type"] == "text_delta" {
-                    self.append(&v["delta"]["text"]);
-                }
-            }
-            "/candidates/0/content/parts/0/text" => {
-                if let Some(parts) = v["candidates"][0]["content"]["parts"].as_array() {
-                    for part in parts {
-                        if part["thought"] != true {
-                            self.append(&part["text"]);
-                        }
-                    }
-                }
-            }
-            pointer => {
-                if let Some(value) = v.pointer(pointer) {
-                    self.append(value);
-                }
-            }
-        }
+        request.response.append(&v, &mut self.text);
         if self.text.len() > 16384 || self.text.contains('\0') {
             return Err("Missing or oversized completion");
         }
@@ -87,12 +66,6 @@ impl Stream {
             }
         }
         Ok(())
-    }
-
-    fn append(&mut self, value: &Value) {
-        if let Some(text) = value.as_str() {
-            self.text.push_str(text);
-        }
     }
 
     fn preview(&self, markdown: bool) -> String {
@@ -131,7 +104,7 @@ impl Stream {
 
     pub fn finish(&self, request: &super::Request) -> Result<String> {
         let text = self.preview(request.markdown);
-        if text.trim().is_empty() && request.pointer != "/response" {
+        if text.trim().is_empty() && request.response != super::Response::Fim {
             return Err("Missing or oversized completion");
         }
         Ok(text)
