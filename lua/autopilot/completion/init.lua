@@ -6,7 +6,7 @@ local M = {}
 function M.item(text, inline)
 	local row, col = unpack(vim.api.nvim_win_get_cursor(0))
 	local line = vim.api.nvim_get_current_line()
-	local reuse = overlap(line, col, text:match("^[^\n]*"))
+	local reuse = overlap(line, col, text)
 	local cursor = { line = row - 1, character = col + reuse }
 	if inline then
 		return { insertText = text, range = { start = { line = row - 1, character = col }, ["end"] = cursor } }

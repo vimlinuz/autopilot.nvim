@@ -107,6 +107,12 @@ local function check_overlap()
 	assert(overlap("items[]", 6, "i]") == 1)
 	assert(overlap("{}", 1, "key = 1}") == 1)
 	assert(overlap("foo()", 4, "x") == 0)
+	assert(overlap("foo();", 4, "x);") == 2)
+	assert(overlap("value.name + other", 5, "Item.name") == 5)
+	assert(overlap("foo()", 4, "\n  inner()\n)") == 1)
+	assert(overlap("foo()", 4, "\n  inner()") == 0)
+	assert(overlap("界末尾", #"界", "新末尾") == #"末尾")
+	assert(overlap("foo()", 4, "x)\nbody") == 1)
 	local prefix = "local function bye("
 	local body = 'name)\n  return "Bye, " .. name .. "!"\nend'
 	api.nvim_buf_set_lines(buf, 0, -1, false, { prefix .. ")" })
