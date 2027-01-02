@@ -362,6 +362,7 @@ local function snapshot()
 end
 
 local function queue(s, debounce)
+	local timer
 	vim.uv.update_time()
 	local function generate()
 		request(s)
@@ -376,17 +377,19 @@ local function queue(s, debounce)
 	local deadline = timing.deadline(route and route.provider)
 	local delay = math.max(debounce, deadline - vim.uv.now())
 	local waiting = opts.spinner and render.can_render() and delay > debounce
-	s.timer = vim.defer_fn(function()
-		if current ~= s then
+	timer = vim.defer_fn(function()
+		if current ~= s or s.timer ~= timer then
 			return
 		end
 		s.timer = nil
+		s.queued = false
 		if waiting and valid(s) and file_policy(s.path) then
 			render.animate(s, opts.spinner.waiting, "AutopilotWaiting", 0, deadline, generate)
 		else
 			generate()
 		end
 	end, waiting and debounce or delay)
+	s.timer, s.queued = timer, true
 end
 
 local function edit_delay()
@@ -446,6 +449,20 @@ function M._complete(name, buf, pos, callback)
 			M.dismiss()
 		end
 	end
+end
+
+function M.trigger()
+	if not eligible() or not opts.completion.inline or not render.can_render() then
+		return
+	end
+	if valid(current) then
+		if current.queued then
+			render.stop_timer(current)
+			queue(current, 0)
+		end
+		return
+	end
+	ensure_request(0)
 end
 
 function M.leave()

@@ -3,6 +3,7 @@ local config = require("autopilot.config")
 local request = require("autopilot.request")
 local M = {
 	accept = request.accept,
+	trigger = request.trigger,
 	dismiss = request.dismiss,
 	next = request.next,
 	prev = request.prev,

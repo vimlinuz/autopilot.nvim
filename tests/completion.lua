@@ -140,6 +140,16 @@ local function check_reuse()
 			spinner = false,
 			stream_animation = { enabled = false },
 		}
+		ap.setup(vim.tbl_extend("force", settings, { debounce_ms = 5000 }))
+		api.nvim_exec_autocmds("CursorMovedI", {})
+		wait(30)
+		assert(sent == 0)
+		ap.trigger()
+		ap.trigger()
+		wait(40)
+		assert(sent == 1)
+		reply("done")
+		sent = 0
 		ap.setup(settings)
 		api.nvim_exec_autocmds("CursorMovedI", {})
 		wait(40)
