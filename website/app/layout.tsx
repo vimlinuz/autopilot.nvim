@@ -1,7 +1,7 @@
 import "./style.css";
 import { DocsLayout } from "fumadocs-ui/layouts/docs";
-import { tree } from "./docs";
-import { RootProvider } from "fumadocs-ui/provider/next";
+import { tree, pages } from "./docs";
+import Providers from "./providers";
 
 export const metadata = {
   icons: { icon: "/autopilot.nvim/mark.svg" },
@@ -13,7 +13,9 @@ export default function Layout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" suppressHydrationWarning>
       <body>
-        <RootProvider search={{ enabled: false }}>
+        <Providers
+          index={pages.map(({ name, url, body }) => ({ name, url, body }))}
+        >
           <DocsLayout
             tree={tree}
             nav={{
@@ -33,7 +35,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
           >
             {children}
           </DocsLayout>
-        </RootProvider>
+        </Providers>
       </body>
     </html>
   );
