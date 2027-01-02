@@ -306,3 +306,30 @@ for _, provider in ipairs({ "mistral", "deepseek" }) do
 	check("Mode%s+fim")
 	ap.stop()
 end
+
+do
+	local resolve = require("autopilot.config").resolve
+	for _, invalid in ipairs({
+		{ debounce_ms = -1 },
+		{ adaptive_debounce = { slow_ms = 0.5 } },
+	}) do
+		assert(not pcall(resolve, invalid))
+	end
+	local opts = resolve({
+		model = "demo",
+		adaptive_debounce = { enabled = true, trigger_ms = 95 },
+	})
+	local timing = require("autopilot.timing").new(opts)
+	local delay = timing.debounce
+	assert(delay(1, 0, 1, 0, "", 0) == 350)
+	assert(delay(1, 1, 1, 1, "a", 10) == 150)
+	assert(delay(1, 2, 1, 2, "ab", 100) == 350)
+	assert(delay(1, 3, 1, 3, "abc", 300) == 150)
+	assert(delay(1, 4, 1, 4, "abc=", 310) == 95)
+	assert(delay(1, 4, 1, 4, "abc=", 315) == 95)
+	assert(delay(1, 5, 1, 5, "abc=()", 320) == 95)
+	assert(delay(1, 6, 2, 2, "  ", 330) == 75)
+	assert(delay(1, 6, 2, 1, "  ", 340) == 350)
+	timing.reset()
+	assert(delay(1, 7, 2, 2, " (", 350) == 350)
+end

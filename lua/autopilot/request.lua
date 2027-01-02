@@ -11,7 +11,7 @@ local render
 local runtime
 local opts, current, last_error
 local serial = 0
-local next_request_ms = 0
+local timing
 local engine = require("autopilot.engine")
 local local_enabled
 
@@ -339,7 +339,7 @@ local function request(s)
 		warn("cannot contact engine")
 	else
 		vim.uv.update_time()
-		next_request_ms = vim.uv.now() + opts.throttle_ms
+		timing.sent(vim.uv.now())
 		if opts.spinner and render.can_render() then
 			render.animate(s, opts.spinner.generating, "AutopilotSpinner", was_waiting and 0 or 180)
 		end
@@ -372,7 +372,7 @@ local function queue(s, debounce)
 			publish(s, s.available)
 		end
 	end
-	local deadline = next_request_ms
+	local deadline = timing.deadline()
 	local delay = math.max(debounce, deadline - vim.uv.now())
 	local waiting = opts.spinner and render.can_render() and delay > debounce
 	s.timer = vim.defer_fn(function()
@@ -388,7 +388,19 @@ local function queue(s, debounce)
 	end, waiting and debounce or delay)
 end
 
-local function ensure_request()
+local function edit_delay()
+	local pos = api.nvim_win_get_cursor(0)
+	return timing.debounce(
+		api.nvim_get_current_buf(),
+		api.nvim_buf_get_changedtick(0),
+		pos[1],
+		pos[2],
+		api.nvim_get_current_line(),
+		vim.uv.now()
+	)
+end
+
+local function ensure_request(delay)
 	if valid(current) or try_reuse(current) then
 		return current
 	end
@@ -400,7 +412,7 @@ local function ensure_request()
 	if opts.completion.inline and opts.n_completions > 1 then
 		s.choices, s.index = {}, 1
 	end
-	queue(s, opts.debounce_ms)
+	queue(s, delay or (opts.adaptive_debounce.enabled and edit_delay() or opts.debounce_ms))
 	return s
 end
 
@@ -435,7 +447,13 @@ function M._complete(name, buf, pos, callback)
 	end
 end
 
+function M.leave()
+	timing.reset()
+	M.dismiss()
+end
+
 local function schedule()
+	local delay = opts and opts.adaptive_debounce.enabled and eligible() and edit_delay() or nil
 	if current and not valid(current) and not try_reuse(current) then
 		M.dismiss()
 	end
@@ -443,7 +461,7 @@ local function schedule()
 		return
 	end
 	if render.can_render() and eligible() then
-		local s = ensure_request()
+		local s = ensure_request(delay)
 		if s.available and not s.mark then
 			render.show(s, s.available)
 		end
@@ -547,6 +565,7 @@ end
 
 function M.setup(options, state, policy)
 	opts, runtime, file_policy = options, state, policy
+	timing = require("autopilot.timing").new(opts)
 	local_enabled = opts.provider == "opencode-local"
 	for _, route in pairs(opts.models_by_filetype) do
 		if type(route) == "table" and route.provider == "opencode-local" then
@@ -560,7 +579,7 @@ end
 
 function M.stop()
 	opts, runtime, file_policy = nil, nil, nil
-	next_request_ms = 0
+	timing = nil
 	M.dismiss()
 	render = nil
 	engine.stop()

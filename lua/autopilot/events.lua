@@ -44,7 +44,7 @@ function events.setup(opts, plugin, request)
 	highlight()
 	on("ColorScheme", highlight)
 	on({ "FileType", "InsertEnter", "TextChangedI", "CursorMovedI", "CompleteDone", "BufFilePost" }, schedule)
-	on({ "InsertLeave", "BufLeave", "WinLeave" }, plugin.dismiss)
+	on({ "InsertLeave", "BufLeave", "WinLeave" }, request.leave)
 	on({ "CompleteChanged", "TextChangedP" }, schedule)
 	if interfaces.blink then
 		api.nvim_create_autocmd("User", {

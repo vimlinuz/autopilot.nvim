@@ -69,6 +69,13 @@ local function resolve_config(config, warn)
 		stream_animation = { enabled = true, duration = 80, fps = 30 },
 		debounce_ms = 350,
 		throttle_ms = 1000,
+		adaptive_debounce = {
+			enabled = false,
+			slow_threshold_ms = 200,
+			slow_ms = 150,
+			newline_ms = 75,
+			trigger_ms = 100,
+		},
 		context_window = 4096,
 		context_ratio = 0.75,
 		spinner = true,
@@ -139,11 +146,19 @@ local function resolve_config(config, warn)
 		opts.completion_reuse == "conservative" or opts.completion_reuse == "optimistic",
 		"completion_reuse must be 'conservative' or 'optimistic'"
 	)
-	local throttle = opts.throttle_ms
+	local function milliseconds(name, value)
+		assert(type(value) == "number" and value >= 0 and value % 1 == 0, name .. " must be a non-negative integer")
+	end
+	milliseconds("debounce_ms", opts.debounce_ms)
+	milliseconds("throttle_ms", opts.throttle_ms)
+	local adaptive = opts.adaptive_debounce
 	assert(
-		type(throttle) == "number" and throttle >= 0 and throttle % 1 == 0,
-		"throttle_ms must be a non-negative integer"
+		type(adaptive) == "table" and type(adaptive.enabled) == "boolean",
+		"Expected adaptive_debounce.enabled boolean"
 	)
+	for _, name in ipairs({ "slow_threshold_ms", "slow_ms", "newline_ms", "trigger_ms" }) do
+		milliseconds("adaptive_debounce." .. name, adaptive[name])
+	end
 	local file_policy, sensitive = require("autopilot.privacy")(opts)
 	local options = require("autopilot.options")
 	opts.options = options(opts.provider, opts.options)
