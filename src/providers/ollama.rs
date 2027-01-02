@@ -49,18 +49,7 @@ pub(super) fn prepare(
     };
     generation_options("ollama", input, &mut body)?;
     if fim {
-        let suffix = body["suffix"].as_str().unwrap();
-        if let Some(close @ (')' | ']' | '}')) = suffix.chars().next() {
-            let stops = &mut body["options"]["stop"];
-            if stops.is_null() {
-                *stops = json!([]);
-            }
-            let stops = stops.as_array_mut().ok_or("Invalid stop sequences")?;
-            let close = json!(close);
-            if !stops.contains(&close) {
-                stops.push(close);
-            }
-        }
+        super::add_fim_stop(input, &mut body["options"])?;
     }
     body["stream"] = json!(input["stream"] == true);
     Ok(Request::new(input, url.into(), body, response))

@@ -93,7 +93,11 @@ options = { stop = { "\n" } }   -- Stop at the first newline
 options = { stop = { "\n\n" } } -- Allow multiple lines until a blank line
 ```
 
-A suggestion that starts with a newline may appear empty with the first setting. In Ollama FIM, if the character immediately after the cursor is `)`, `]` or `}`, Autopilot adds that character to the request's stop list once to avoid repeating the closing bracket.
+A suggestion that starts with a newline may appear empty with the first setting.
+
+**Automatic stops for FIM** apply to Ollama and [custom FIM](../README.md#custom-fim). When the character immediately after the cursor is `)`, `]` or `}`, Autopilot adds it to the request’s stop list unless it is already there. For example, with `stop = { "\n" }` and the cursor just before `)`, the server receives both `"\n"` and `")"`.
+
+This helps avoid repeating a closing bracket. A server that honors `stop` can also end a nested expression early if it generates the same bracket inside the suggestion. Chat requests use only your configured stops.
 
 ## Provider support
 
@@ -107,7 +111,7 @@ All routes accept `temperature`, `top_p` and `stop` in Lua. Autopilot translates
 | Gemini                            | `max_output_tokens`     | Yes     |
 | Custom OpenAI-compatible endpoint | `max_tokens`            | No      |
 
-**Defaults** for Ollama FIM and [custom FIM](../README.md#custom-fim) are temperature 0 and 64 output tokens. Use `num_predict` for Ollama and `max_tokens` for custom endpoints. Only Ollama adds closing brackets to the stop list automatically. Anthropic uses 256 output tokens. Other settings follow the model or provider defaults. Options apply to both streaming and non-streaming requests.
+**Defaults** for Ollama FIM and [custom FIM](../README.md#custom-fim) are temperature 0 and 64 output tokens. Use `num_predict` for Ollama and `max_tokens` for custom endpoints. Anthropic uses 256 output tokens. Other settings follow the model or provider defaults. Options apply to both streaming and non-streaming requests.
 
 Setup rejects unsupported keys and invalid values. Credentials, endpoints, model selection and file access rules cannot be changed through `options`.
 

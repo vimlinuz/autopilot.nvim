@@ -85,6 +85,22 @@ fn generation_options(provider: &str, input: &Value, body: &mut Value) -> Result
     Ok(())
 }
 
+fn add_fim_stop(input: &Value, options: &mut Value) -> Result<()> {
+    let next = input["suffix"].as_str().and_then(|s| s.chars().next());
+    if let Some(close @ (')' | ']' | '}')) = next {
+        let stops = &mut options["stop"];
+        if stops.is_null() {
+            *stops = json!([]);
+        }
+        let stops = stops.as_array_mut().ok_or("Invalid stop sequences")?;
+        let close = json!(close);
+        if !stops.contains(&close) {
+            stops.push(close);
+        }
+    }
+    Ok(())
+}
+
 pub fn prepare(input: &Value, modes: &HashMap<String, bool>) -> Result<Request> {
     let provider = input["provider"].as_str().unwrap_or_default();
     let model = input["model"]
@@ -117,6 +133,9 @@ pub fn prepare(input: &Value, modes: &HashMap<String, bool>) -> Result<Request> 
         _ => openai::prepare(input, provider, model, key, &prompt)?,
     };
     generation_options(provider, input, &mut request.body)?;
+    if request.response == Response::CustomFim {
+        add_fim_stop(input, &mut request.body)?;
+    }
     if request.url.chars().any(char::is_control) || request.url.contains('@') {
         return Err("Invalid endpoint");
     }

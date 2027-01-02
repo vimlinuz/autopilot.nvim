@@ -386,9 +386,9 @@ require("autopilot").setup({
 })
 ```
 
-For `fn hello(name: |)`, where `|` marks the cursor, Autopilot sends `"fn hello(name: "` as `prompt` and `")"` as `suffix`. The server should return only the missing text, for example `{"choices":[{"text":"&str"}]}`. Streaming uses the same `choices[0].text` field in each server-sent event. Set `stream = false` for JSON-only servers.
+For `fn hello(name: |)`, where `|` marks the cursor, Autopilot sends `"fn hello(name: "` as `prompt` and `")"` as `suffix`. It also sends `"stop": [")"]` automatically so the model can finish before the existing parenthesis. The server should return only the missing text, for example `{"choices":[{"text":"&str"}]}`. Streaming uses the same `choices[0].text` field in each server-sent event. Set `stream = false` for JSON-only servers.
 
-Autopilot preserves an empty suffix at the end of the file. Use [generation options](docs/generation.md) to set any stop sequences. Custom endpoints receive the same buffer context as other providers, so use a server you trust.
+Autopilot preserves an empty suffix at the end of the file. If the suffix starts with `)`, `]` or `}`, Autopilot adds that character to your [stop sequences](docs/generation.md#stop) unless it is already listed. Custom endpoints receive the same buffer context as other providers, so use a server you trust.
 
 With `custom`, `auto` always uses chat. Autopilot sends requests to the exact URL you configure. Switching modes leaves that URL unchanged. If your server uses separate paths, configure the matching endpoint and mode together in `setup()` or a [filetype override](#choose-a-provider-by-filetype).
 
@@ -488,7 +488,7 @@ String overrides inherit the top-level mode, so use a table for Markdown as show
 
 FIM sends the text before and after the cursor separately as `prompt` and `suffix` to local Ollama at `/api/generate`. It skips chat instructions. At the end of a buffer, Autopilot supplies a newline as the suffix to activate Qwen's FIM template. This newline is only part of the request.
 
-With `qwen2.5-coder:7b`, typing `fn hello(name: |)` with the cursor at `|` can yield just `&str`. When the next character is `)`, `]` or `}`, Autopilot asks Ollama to stop at that character. This can shorten suggestions containing nested delimiters. FIM limits each response to 64 tokens and does not guarantee a perfect insertion.
+With `qwen2.5-coder:7b`, typing `fn hello(name: |)` with the cursor at `|` can yield just `&str`. When the next character is `)`, `]` or `}`, Autopilot asks Ollama to stop at that character. This can shorten suggestions containing nested delimiters. FIM defaults to 64 output tokens per response.
 
 #### FIM hints
 

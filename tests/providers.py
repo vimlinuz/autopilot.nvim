@@ -342,9 +342,24 @@ os.execv('{shutil.which("curl")}', ['curl',*args])
         "model": "demo",
         "prompt": "fn hello(name: ",
         "suffix": ")",
+        "stop": [")"],
         "max_tokens": 64,
         "temperature": 0,
     }
+    for suffix, expected in (
+        ("];", ["END", "]"]),
+        ("}", ["END", "}"]),
+        (" }", ["END"]),
+    ):
+        send(
+            "custom",
+            mode="fim",
+            endpoint=endpoint,
+            suffix=suffix,
+            options={"stop": ["END"]},
+        )
+        assert read()["text"] == "&str"
+        assert requests[-1][2]["stop"] == expected
     options = {"temperature": 0.3, "max_tokens": 32, "top_p": 0.9, "stop": ["\n"]}
     send(
         "custom",
@@ -363,12 +378,22 @@ os.execv('{shutil.which("curl")}', ['curl',*args])
         "suffix": "",
         **options,
     }
-    send("custom", "live", mode="fim", endpoint=endpoint, stream=True)
+    send(
+        "custom",
+        "live",
+        mode="fim",
+        endpoint=endpoint,
+        stream=True,
+        suffix="}",
+        options={"stop": ["END", "}"]},
+    )
     assert read() == {"id": seq, "partial": True, "text": "hello"}
     assert read() == {"id": seq, "partial": True, "text": "hello world"}
     assert read() == {"id": seq, "text": "hello world"}
-    send("custom", mode="auto")
+    assert requests[-1][2]["stop"] == ["END", "}"]
+    send("custom", mode="auto", suffix=")")
     assert read()["text"] == "hello" and "messages" in requests[-1][2]
+    assert "stop" not in requests[-1][2]
     send("custom", mode="fim")
     assert "error" in read()
     send("custom", mode="fim", stream=True, model="live")
