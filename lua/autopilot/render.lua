@@ -1,3 +1,4 @@
+local overlap = require("autopilot.overlap")
 local api = vim.api
 local ns = api.nvim_create_namespace("autopilot")
 local accept_ns = api.nvim_create_namespace("autopilot.accept")
@@ -45,7 +46,8 @@ return function(opts, is_current, valid, dismiss)
 		end
 		s.text, s.shown_index = text, s.index
 		local lines = vim.split(text, "\n", { plain = true })
-		local preview = { { lines[1], "Comment" } }
+		local reuse = overlap(api.nvim_get_current_line(), s.pos[2], lines[1])
+		local preview = { { lines[1]:sub(1, #lines[1] - reuse), "Comment" } }
 		if s.index then
 			preview[2] = { ("  %d/%d"):format(s.index, opts.n_completions), "AutopilotIndicator" }
 		end

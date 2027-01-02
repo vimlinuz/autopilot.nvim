@@ -1,3 +1,4 @@
+local overlap = require("autopilot.overlap")
 local M = {}
 local emit = require("autopilot.events").emit
 local context = require("autopilot.context")
@@ -420,7 +421,8 @@ function M.accept(kind)
 	clear(true)
 	local lines = vim.split(text, "\n", { plain = true })
 	local row, col = unpack(s.pos)
-	api.nvim_buf_set_text(s.buf, row - 1, col, row - 1, col, lines)
+	local reuse = overlap(api.nvim_get_current_line(), col, lines[1])
+	api.nvim_buf_set_text(s.buf, row - 1, col, row - 1, col + reuse, lines)
 	api.nvim_win_set_cursor(0, { row + #lines - 1, (#lines == 1 and col or 0) + #lines[#lines] })
 	local next_state = snapshot()
 	emit(s, "SuggestionAccepted")

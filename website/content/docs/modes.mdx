@@ -14,6 +14,8 @@ All three settings show inline suggestions. Set `mode` in `setup()` or in a file
 
 In chat mode, Autopilot asks for a Markdown continuation in the surrounding style or includes the filetype in a code prompt. It strips a surrounding triple-backtick fence from code suggestions and preserves fences in Markdown.
 
+When the cursor is just before a lone closing `)`, `]` or `}` at the end of a line, Autopilot can reuse it if the first line of the suggestion closes the same pair. This also works with chat providers such as `opencode-local`. For example, accepting a function signature and body inside `bye()` keeps the closing parenthesis on the signature line.
+
 ### Automatic mode selection
 
 ```lua

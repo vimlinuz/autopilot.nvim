@@ -97,6 +97,66 @@ local function collect(name)
 		results[name] = result.items
 	end
 end
+local function check_overlap()
+	ap.stop()
+	local overlap = require("autopilot.overlap")
+	assert(overlap("outer()", 6, "inner()") == 0)
+	assert(overlap("inner())", 7, "x)") == 0)
+	assert(overlap("outer()", 6, "inner())") == 1)
+	assert(overlap("foo() + bar", 4, "x)") == 0)
+	assert(overlap("items[]", 6, "i]") == 1)
+	assert(overlap("{}", 1, "key = 1}") == 1)
+	assert(overlap("foo()", 4, "x") == 0)
+	local prefix = "local function bye("
+	local body = 'name)\n  return "Bye, " .. name .. "!"\nend'
+	api.nvim_buf_set_lines(buf, 0, -1, false, { prefix .. ")" })
+	api.nvim_win_set_cursor(0, { 1, #prefix })
+	local completion = require("autopilot.completion")
+	for _, inline in ipairs({ false, true }) do
+		local item = completion.item(body, inline)
+		local range = inline and item.range or item.textEdit.range
+		assert(range.start.character == #prefix and range["end"].character == #prefix + 1)
+	end
+	rawset(vim.fn, "chansend", function(_, data)
+		local request = vim.json.decode(data)
+		if request.id then
+			later(5, function()
+				stdout(9999, { vim.json.encode({ id = request.id, text = body }), "" })
+			end)
+		end
+		return 1
+	end)
+	ap.setup({
+		provider = "opencode-local",
+		model = "opencode/big-pickle",
+		debounce_ms = 0,
+		throttle_ms = 0,
+		accept_animation = { enabled = false },
+	})
+	api.nvim_exec_autocmds("CursorMovedI", {})
+	later(60, function()
+		local ns = api.nvim_get_namespaces().autopilot
+		local marks = api.nvim_buf_get_extmarks(buf, ns, 0, -1, { details = true })
+		assert(marks[1][4].virt_text[1][1] == "name")
+		ap.accept()
+		assert(vim.deep_equal(api.nvim_buf_get_lines(buf, 0, -1, false), {
+			prefix .. "name)",
+			'  return "Bye, " .. name .. "!"',
+			"end",
+		}))
+		api.nvim_buf_set_lines(buf, 0, -1, false, { prefix .. ")" })
+		api.nvim_win_set_cursor(0, { 1, #prefix })
+		api.nvim_exec_autocmds("CursorMovedI", {})
+		later(60, function()
+			ap.accept("line")
+			assert(api.nvim_buf_get_lines(buf, 0, 1, false)[1] == prefix .. "name)")
+			ap.accept()
+			assert(api.nvim_buf_get_lines(buf, 2, 3, false)[1] == "end")
+			print("completion tests passed")
+			vim.cmd("qa!")
+		end)
+	end)
+end
 local function native_menu()
 	ap.stop()
 	assert(not vim.lsp.inline_completion.is_enabled({ bufnr = buf }))
@@ -112,8 +172,7 @@ local function native_menu()
 			later(50, function()
 				assert(vim.deep_equal(api.nvim_buf_get_lines(buf, 0, -1, false), { "界 println!()", "next" }))
 				assert(requests == 3)
-				print("completion tests passed")
-				vim.cmd("qa!")
+				check_overlap()
 			end)
 		end)
 	end)
