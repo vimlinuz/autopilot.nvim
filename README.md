@@ -2,7 +2,7 @@
 
 Inline AI completions for Neovim 0.10+. Use local Ollama models or an API provider, choose a different model for each filetype, and accept suggestions by word, line, or in full.
 
-**[Documentation](https://vimlinuz.github.io/autopilot.nvim/) · [Install](#install) · [Quick start](#try-a-local-model) · [Keymaps](#keymaps) · [Settings](#configuration) · [Troubleshooting](#troubleshooting) · [MIT License](LICENSE)**
+**[Documentation](https://vimlinuz.github.io/autopilot.nvim/) · [Install](#install) · [Quick start](#try-a-local-model) · [Keymaps](#keymaps) · [Settings](#configuration) · [Troubleshooting](#troubleshooting) · [Changelog](https://github.com/vimlinuz/autopilot.nvim/blob/main/CHANGELOG.md) · [MIT License](LICENSE)**
 
 ## Find a guide
 
@@ -699,6 +699,8 @@ Ollama can reuse a loaded model across sessions. If one editor requests Markdown
 ## Development and offline demo
 
 GitHub Actions runs formatting, lint, Rust tests and both integration suites on branch pushes and pull requests. Run `nix develop -c bash scripts/lint.sh` for the same lint checks as CI and the commit hook.
+
+Record user-facing changes under **Unreleased** in the [changelog](https://github.com/vimlinuz/autopilot.nvim/blob/main/CHANGELOG.md). When bumping the version, move those entries under a dated version heading, link the release and update the comparison link for **Unreleased**.
 
 To release, bump the package version in `Cargo.toml`, run `nix develop -c cargo check` to refresh `Cargo.lock`, and merge both files into `main`. After checks pass, CI publishes the engine to crates.io, tags the tested commit as `v<version>`, and creates a GitHub release with generated notes. The Release binaries workflow builds all five platform binaries from that tag and attaches them with SHA-256 checksums. To retry missing assets, run **Release binaries** manually with the existing tag. Pushes with an unchanged version skip publication.
 
