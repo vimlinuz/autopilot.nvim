@@ -1,3 +1,4 @@
+local scopes = { "buffer", "filetype", "global" }
 local keys = {
 	openai = "OPENAI_API_KEY",
 	groq = "GROQ_API_KEY",
@@ -174,7 +175,11 @@ local function resolve_config(config, warn)
 		end
 	end
 
+	assert(
+		type(opts.model_picker) == "table" and vim.tbl_contains(scopes, opts.model_picker.model_scope),
+		"model_picker.model_scope must be buffer, filetype or global"
+	)
 	return opts, file_policy, sensitive
 end
 
-return { resolve = resolve_config, get_key = get_key, keys = keys }
+return { resolve = resolve_config, get_key = get_key, keys = keys, scopes = scopes }
