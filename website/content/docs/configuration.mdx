@@ -21,6 +21,7 @@ Call `setup()` once with the settings you need. Each full example below is an al
 | `n_completions` _integer_                  | `1`                                                            | [Maximum cached suggestions at the cursor](/configuration/#multiple-suggestions)                                      |
 | `context_window` _integer_                 | `4096`                                                         | [Characters around the cursor](/context/#context-window)                                                              |
 | `context_ratio` _number_                   | `0.75`                                                         | Share reserved for text before the cursor                                                                             |
+| `completion_reuse` _string_                | `"conservative"`                                               | [Keep matching ghost text as you type](/configuration/#completion-reuse)                                              |
 | `debounce_ms` _integer_                    | `350`                                                          | Wait after typing or moving before requesting a completion                                                            |
 | `throttle_ms` _integer_                    | `1000`                                                         | [Minimum time between completion requests](/configuration/#debounce-and-throttle)                                     |
 | `stream_animation` _table_                 | `{ enabled = true, duration = 80, fps = 30 }`                  | [Smooth text reveal](/configuration/#streaming-completions)                                                           |
@@ -139,7 +140,7 @@ require("autopilot").setup({
 })
 ```
 
-Accepting stops generation and uses the latest received text, including characters still being revealed. Word and line acceptance leave the rest available. Typing, moving or dismissing cancels the request. If the request times out, you can still accept usable text already received.
+Accepting stops generation and uses the latest received text, including characters still being revealed. Word and line acceptance leave the rest available. Moving the cursor independently or dismissing cancels the request. If the request times out, you can still accept usable text already received.
 
 Streaming defaults to `true` for every provider, including custom endpoints. Set `stream = false` to wait for complete responses. Filetype overrides inherit this setting unless they specify their own value.
 
@@ -166,6 +167,23 @@ accept_animation = { enabled = true, duration = 300, fps = 60 },
 ```
 
 Both `duration` (milliseconds) and `fps` take positive integers. Set `accept_animation = { enabled = false }` for immediate syntax colors. This setting works independently of `stream`, `stream_animation` and `spinner`.
+
+### Completion reuse
+
+When you type the beginning of an inline suggestion on the same line, Autopilot keeps the rest without sending another request. For example, typing `res` over the suggestion `result = calculate_total(items)` leaves `ult = calculate_total(items)` as ghost text.
+
+The two modes differ when you type faster than a streaming response after its first preview.
+
+- **`"conservative"` (default)** keeps the stream while your typing matches text already received. Typing past that text cancels the stream and schedules a new request.
+- **`"optimistic"`** gives the stream up to 150 ms to catch up. Ghost text stays hidden while you are ahead. Further typing does not extend the deadline. If the stream catches up, the remaining text reappears. If it falls short, diverges or times out, Autopilot schedules a new request.
+
+```lua
+require("autopilot").setup({
+  completion_reuse = "optimistic",
+})
+```
+
+Both modes discard a suggestion immediately when you type a different character from the one predicted. New requests follow the usual debounce and throttle settings. Reuse applies to Autopilot ghost text, including completed suggestions when `stream = false`.
 
 ### Debounce and throttle
 

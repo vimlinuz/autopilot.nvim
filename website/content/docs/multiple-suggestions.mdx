@@ -38,7 +38,7 @@ The counter beside the first line of ghost text shows the current position and c
 
 Once a suggestion finishes streaming, press **Alt-]** to see the next cached suggestion or request one more. Each new request respects `throttle_ms` and may incur API charges. At the limit, **Alt-]** wraps to the first suggestion. **Alt-[** cycles backward through cached results and cancels a pending alternative.
 
-Typing, moving the cursor, dismissing or accepting clears the alternatives. Word and line acceptance keep the remainder of the selected suggestion.
+Typing, moving the cursor, dismissing or accepting clears the alternatives. [Matching typing](/configuration/#completion-reuse), word acceptance and line acceptance keep the remainder of the selected suggestion.
 
 Ollama uses temperature `0.6` for additional suggestions unless you set `options.temperature`. Models can still repeat themselves. A duplicate or empty response restores the last suggestion without retrying automatically.
 
