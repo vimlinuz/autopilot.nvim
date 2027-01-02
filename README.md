@@ -2,7 +2,7 @@
 
 Inline AI completions for Neovim 0.10+. Use local Ollama models or an API provider, choose a different model for each filetype, and accept suggestions by word, line, or in full.
 
-**[Install](#install) · [Quick start](#try-a-local-model) · [Keymaps](#keymaps) · [Settings](#configuration) · [Troubleshooting](#troubleshooting) · [MIT License](LICENSE)**
+**[Documentation](https://vimlinuz.github.io/autopilot.nvim/) · [Install](#install) · [Quick start](#try-a-local-model) · [Keymaps](#keymaps) · [Settings](#configuration) · [Troubleshooting](#troubleshooting) · [MIT License](LICENSE)**
 
 ## Find a guide
 
