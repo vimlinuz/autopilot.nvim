@@ -66,6 +66,7 @@ check_stopped()
 ap.setup({ model = "test" })
 assert(not package.loaded["autopilot.completion"] and not package.loaded["autopilot.completion.lsp"])
 assert(not pcall(ap.setup, { completion = { blink = "yes" } }))
+assert(not pcall(ap.setup, { completion_reuse = "invalid" }))
 local cmp_source
 package.loaded.cmp = {
 	event = {
@@ -100,6 +101,91 @@ local function collect(name)
 		results[name] = result.items
 	end
 end
+local function check_reuse()
+	local sent, cancelled, id = 0, 0
+	rawset(vim.fn, "chansend", function(_, data)
+		local request = vim.json.decode(data)
+		if request.cancel then
+			cancelled = cancelled + 1
+		else
+			sent, id = sent + 1, request.id
+		end
+		return 1
+	end)
+	local run
+	local function wait(ms)
+		later(ms, run)
+		coroutine.yield()
+	end
+	local function reply(text, partial)
+		stdout(9999, { vim.json.encode({ id = id, text = text, partial = partial }), "" })
+	end
+	local function type_text(text)
+		api.nvim_feedkeys(text, "t", false)
+		wait(30)
+	end
+	local function ghost()
+		local ns = api.nvim_get_namespaces().autopilot
+		local marks = api.nvim_buf_get_extmarks(buf, ns, 0, -1, { details = true })
+		return marks[1] and marks[1][4].virt_text[1][1]
+	end
+	run = coroutine.wrap(function()
+		ap.stop()
+		api.nvim_buf_set_lines(buf, 0, -1, false, { "local " })
+		api.nvim_win_set_cursor(0, { 1, 6 })
+		local settings = {
+			model = "demo",
+			debounce_ms = 5,
+			throttle_ms = 0,
+			spinner = false,
+			stream_animation = { enabled = false },
+		}
+		ap.setup(settings)
+		api.nvim_exec_autocmds("CursorMovedI", {})
+		wait(40)
+		reply("result", true)
+		type_text("res")
+		assert(ghost() == "ult" and sent == 1)
+		reply("result = value")
+		type_text("u")
+		assert(ghost() == "lt = value" and sent == 1)
+		type_text("x")
+		assert(not ghost() and sent == 2)
+		reply("a", true)
+		type_text("a")
+		assert(not ghost() and sent == 2)
+		type_text("b")
+		assert(sent == 3 and cancelled == 1)
+
+		settings.completion_reuse = "optimistic"
+		ap.setup(settings)
+		api.nvim_exec_autocmds("CursorMovedI", {})
+		wait(40)
+		local count = sent
+		reply("c", true)
+		type_text("c")
+		type_text("d")
+		assert(not ghost() and sent == count)
+		reply("cde", true)
+		assert(ghost() == "e")
+		wait(170)
+		assert(sent == count)
+		type_text("e")
+		type_text("f")
+		reply("cdex", true)
+		wait(30)
+		assert(not ghost() and sent == count + 1)
+		reply("g", true)
+		type_text("g")
+		type_text("h")
+		wait(180)
+		assert(sent == count + 2)
+		print("completion tests passed")
+		vim.cmd("qa!")
+	end)
+	run()
+end
+
 local function check_overlap()
 	ap.stop()
 	local overlap = require("autopilot.overlap")
@@ -174,8 +260,7 @@ local function check_overlap()
 			local function run(i)
 				local c = cases[i]
 				if not c then
-					print("completion tests passed")
-					vim.cmd("qa!")
+					check_reuse()
 					return
 				end
 				body = c[3]
