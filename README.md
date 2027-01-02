@@ -90,6 +90,7 @@ Call `setup()` once with the settings you need. Each full example below is an al
 | `fim`                      | `{ language_hint = false, indentation_hint = false }`          | [Add language and indentation hints to FIM requests](#fim-hints)                                |
 | `stream`                   | `true`                                                         | [Show suggestions as they arrive](#streaming-completions)                                       |
 | `options`                  | Provider and mode defaults                                     | [Generation parameters by provider and filetype](docs/generation.md)                            |
+| `completion`               | Autopilot ghost text only                                      | [Blink.cmp, nvim-cmp and native LSP](#completion-interfaces)                                    |
 | `n_completions`            | `1`                                                            | [Maximum cached suggestions at the cursor](#multiple-suggestions)                               |
 | `context_window`           | `4096`                                                         | [Characters around the cursor](#context-window)                                                 |
 | `context_ratio`            | `0.75`                                                         | Share reserved for text before the cursor                                                       |
@@ -107,6 +108,76 @@ Call `setup()` once with the settings you need. Each full example below is an al
 | `binary`                   | `"autopilot-nvim"`                                             | Engine executable name or absolute path                                                         |
 
 To disable completion in the current buffer, run `:lua vim.b.autopilot_disable = true`. Set it to `false` to resume. To stop the plugin across buffers, run `:lua require("autopilot").stop()`. Call `setup()` again to restart it.
+
+### Completion interfaces
+
+Autopilot shows ghost text by default. These are the defaults for the `completion` field inside `setup()`.
+
+```lua
+completion = {
+  inline = true,
+  blink = false,
+  cmp = false,
+  lsp = false,
+  lsp_inline = false,
+},
+```
+
+Choose one menu source. Set `inline = false` for a menu alone. With Autopilot ghost text enabled, opening the menu hides the preview. The adapters share the active request and final suggestion at the same buffer, cursor and edit. Each uses the same file restrictions, provider, debounce and throttle. Menus and native inline completion wait for the final result. Streaming previews, cycling, partial acceptance and Autopilot's keymaps apply only to Autopilot ghost text.
+
+#### Blink.cmp
+
+If you use [Blink.cmp](https://github.com/Saghen/blink.cmp), set `completion = { blink = true }` in Autopilot. Add `"autopilot"` to your existing Blink sources and register the provider in Blink's configuration.
+
+```lua
+sources = {
+  default = { "lsp", "path", "snippets", "buffer", "autopilot" },
+  providers = {
+    autopilot = {
+      name = "Autopilot",
+      module = "autopilot.completion.blink",
+      async = true,
+    },
+  },
+},
+```
+
+#### nvim-cmp
+
+If you use [nvim-cmp](https://github.com/hrsh7th/nvim-cmp), set `completion = { cmp = true }` in Autopilot. Add the source to your existing nvim-cmp configuration.
+
+```lua
+sources = {
+  { name = "nvim_lsp" },
+  { name = "autopilot" },
+  { name = "buffer" },
+},
+```
+
+Autopilot registers the source during setup and retries on InsertEnter if nvim-cmp hasn't loaded yet. Neither completion plugin is installed automatically.
+
+#### Native LSP completion
+
+Set `completion = { inline = false, lsp = true }` on Neovim 0.11+ to enable the built-in popup. Autopilot runs a Lua LSP server inside Neovim. No additional executable is required. Enable completion for your other language servers too if you want their suggestions in the same menu. For manual completion, add this to your Neovim configuration.
+
+```lua
+vim.opt.completeopt = { "menu", "menuone", "noselect" }
+vim.keymap.set("i", "<C-Space>", vim.lsp.completion.get)
+```
+
+Press **Ctrl-Space** to request suggestions, **Ctrl-N** to select one and **Ctrl-Y** to accept. Blink and nvim-cmp can also receive these items through their LSP sources. Leave `lsp` off when using a dedicated Autopilot menu source to avoid duplicate entries.
+
+#### Native LSP inline completion
+
+Set `completion = { lsp_inline = true }` on Neovim 0.12+ to let Neovim display ghost text. This takes precedence over `inline` and enables native inline completion in attached buffers, including other supporting clients. Neovim requests suggestions automatically. To accept with **Alt-A**, add this mapping.
+
+```lua
+vim.keymap.set("i", "<M-a>", function()
+  vim.lsp.inline_completion.get()
+end)
+```
+
+On older Neovim versions Autopilot warns and skips unsupported interfaces. The default ghost text continues to work on Neovim 0.10+.
 
 ### Multiple suggestions
 
@@ -575,6 +646,7 @@ nix develop -c statix check
 nix develop -c deadnix --fail .
 nix develop -c python tests/providers.py
 nix develop -c python tests/editor.py
+nix develop -c nvim --clean --headless -c "luafile tests/completion.lua"
 nix develop -c nvim --clean --headless -l tests/runtime.lua
 nix fmt
 nix flake check
