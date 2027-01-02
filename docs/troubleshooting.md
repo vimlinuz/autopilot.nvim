@@ -1,5 +1,14 @@
 # Troubleshooting
 
+## Trace a missing completion
+
+1. **Check the engine.** Run `:checkhealth autopilot`. If the reported executable is unexpected, check your `binary` setting and run `:echo exepath("autopilot-nvim")`. An engine on PATH takes priority over a [managed download](install.md#how-engine-selection-works).
+2. **Check the buffer.** Run `:Autopilot status` in the file where suggestions failed. This sends no buffer text. If the file is blocked, try a new Lua file with sample code before changing any [privacy rules](privacy.md).
+3. **Check the provider.** Compare the reported model with `ollama list` for local use. For an API, confirm that Neovim inherited the [provider key](providers.md#choose-a-provider). For example, `:echo !empty($OPENAI_API_KEY)` prints `1` when a key is present without revealing its value.
+4. **Retry once.** Type in Insert mode, pause, then inspect `:messages`. If a preview appeared but you could not accept it, [check the mapping](keymaps.md#resolve-a-shortcut-conflict).
+
+## Common symptoms
+
 | Symptom                              | What to check                                                                                                                                                                     |
 | ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | No suggestion appears                | Run `:checkhealth autopilot`, then `:messages`. Retry a failed download with `:AutopilotInstall`. Try a writable, ordinary buffer in Insert mode with the completion menu closed. |
