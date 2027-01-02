@@ -37,6 +37,7 @@ jobs:
         run: |
           nix build -L
           nix develop -c python tests/editor.py
+          nix develop -c nvim --clean --headless -c "luafile tests/completion.lua"
 
   release:
     if: github.event_name == 'workflow_dispatch' && inputs.release && github.ref == 'refs/heads/main'
