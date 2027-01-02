@@ -1,7 +1,7 @@
 import Image from "next/image";
 import "./style.css";
 import { DocsLayout } from "fumadocs-ui/layouts/docs";
-import { tree, pages } from "./docs";
+import { source } from "./docs";
 import Providers from "./providers";
 
 export const metadata = {
@@ -15,10 +15,19 @@ export default function Layout({ children }: { children: React.ReactNode }) {
     <html lang="en" suppressHydrationWarning>
       <body>
         <Providers
-          index={pages.map(({ name, url, body }) => ({ name, url, body }))}
+          index={source.getPages().map(({ data, url }) => ({
+            name: data.title,
+            url,
+            body: [
+              ...data.structuredData.headings,
+              ...data.structuredData.contents,
+            ]
+              .map((item) => item.content)
+              .join(" "),
+          }))}
         >
           <DocsLayout
-            tree={tree}
+            tree={source.pageTree}
             nav={{
               title: (
                 <span className="flex items-center gap-2 font-mono">

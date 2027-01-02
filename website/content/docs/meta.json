@@ -1,0 +1,23 @@
+{
+  "pages": [
+    "---Getting started---",
+    "index",
+    "install",
+    "keymaps",
+    "---Using Autopilot---",
+    "providers",
+    "runtime",
+    "multiple-suggestions",
+    "modes",
+    "context",
+    "---Reference---",
+    "configuration",
+    "generation",
+    "privacy",
+    "api",
+    "events",
+    "---Resources---",
+    "troubleshooting",
+    "development"
+  ]
+}
