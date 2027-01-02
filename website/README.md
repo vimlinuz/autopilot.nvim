@@ -7,11 +7,11 @@ npm ci
 npm run dev
 ```
 
-Edit the guides in `docs/*.md`. Each filename matches its route in `website/app/docs.ts`. Register new pages there to include them in navigation and search. Link between guides with relative Markdown links such as `[Keymaps](keymaps.md)`. The preparation script copies recordings from `docs/demos/` when the site starts or builds.
+Edit pages in `content/docs/*.mdx`. The filename sets the route and `index.mdx` serves the home page. Set the sidebar label with `title` in the frontmatter and add the filename without its extension to `content/docs/meta.json` to set the navigation order. Use one top-level heading and link to other guides with paths such as `[Keymaps](/keymaps/)`.
 
-Edit the introduction and API reference in `site/index.md` and `site/api.md`.
+Use `<Completion />` for the interactive demo or `<Demo src="smooth-streaming.gif" alt="A streaming completion" />` for a recording. The preparation script copies recordings from `docs/demos/` when the site starts or builds.
 
-Open `http://localhost:3000/autopilot.nvim/` in development. Run `npm run build` to generate the static site in `out/`. Serve this directory under `/autopilot.nvim/` when testing the export. The Next.js App Router renders Markdown at build time with Fumadocs and Tailwind CSS. Search runs in the browser.
+Open `http://localhost:3000/autopilot.nvim/` in development. Run `npm run build` to generate the static site in `out/`. Serve this directory under `/autopilot.nvim/` when testing the export. The Next.js App Router renders MDX at build time with Fumadocs and Tailwind CSS. Search runs in the browser.
 
 In the repository's Settings → Pages, choose **GitHub Actions** as the source. The Documentation workflow builds pull requests and deploys from main to https://vimlinuz.github.io/autopilot.nvim/. Run it manually on main to redeploy.
 
