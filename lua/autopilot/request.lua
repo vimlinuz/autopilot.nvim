@@ -7,11 +7,11 @@ local file_policy
 local new_render = require("autopilot.render")
 local render
 local runtime
-local opts, job, current, last_error
+local opts, current, last_error
 local serial = 0
 local next_request_ms = 0
-local bindings = {}
-local cleanup = {}
+local engine = require("autopilot.engine")
+
 -- Resolve all consumers of one editor snapshot, including empty and failed
 -- requests. Keep the final suffix until the snapshot becomes stale.
 local function publish(s, text)
@@ -49,8 +49,8 @@ end
 local function clear(replacing)
 	if current then
 		render.stop_timer(current)
-		if current.pending and job then
-			pcall(vim.fn.chansend, job, vim.json.encode({ cancel = current.id }) .. "\n")
+		if current.pending then
+			engine.cancel(current.id)
 		end
 		finish_request(current, "Cancelled")
 		if current.text and not replacing then
@@ -161,41 +161,10 @@ local function receive(line)
 	end
 end
 
-local function start()
-	if job then
-		return true
-	end
-	local partial = ""
-	local ok, id = pcall(vim.fn.jobstart, { opts.binary }, {
-		clear_env = true,
-		env = { PATH = vim.env.PATH, SSL_CERT_FILE = vim.env.SSL_CERT_FILE },
-		on_stdout = function(channel, data)
-			if channel ~= job then
-				return
-			end
-			for i, chunk in ipairs(data) do
-				if i > 1 then
-					receive(partial)
-					partial = ""
-				end
-				partial = partial .. chunk
-			end
-		end,
-		on_exit = function(channel)
-			if channel == job then
-				job = nil
-				finish_request(current, "Failed")
-				M.dismiss()
-				warn("engine stopped")
-			end
-		end,
-	})
-	if not ok or id <= 0 then
-		warn("cannot launch engine, check binary")
-		return false
-	end
-	job = id
-	return true
+local function engine_stopped()
+	finish_request(current, "Failed")
+	M.dismiss()
+	warn("engine stopped")
 end
 
 local function request(s)
@@ -235,7 +204,8 @@ local function request(s)
 		finish_request(s, "Cancelled")
 		return
 	end
-	if not start() then
+	if not engine.start(opts.binary, receive, engine_stopped) then
+		warn("cannot launch engine, check binary")
 		finish_request(s, "Failed")
 		return
 	end
@@ -269,8 +239,7 @@ local function request(s)
 		return
 	end
 	s.route, s.started = route, vim.uv.hrtime()
-	local sent, count = pcall(vim.fn.chansend, job, payload .. "\n")
-	if not sent or count == 0 then
+	if not engine.send(payload) then
 		finish_request(s, "Failed")
 		M.dismiss()
 		warn("cannot contact engine")
@@ -392,7 +361,7 @@ local function schedule()
 	end
 end
 
-local function visibility(open)
+function M.visibility(open)
 	if not render then
 		return
 	end
@@ -457,97 +426,34 @@ function M.accept(kind)
 	publish(next_state, rest ~= "" and rest or nil)
 end
 
-function M.stop()
-	for _, stop in ipairs(cleanup) do
-		stop()
+function M.status(buf)
+	if not current or current.buf ~= buf then
+		return "Idle"
 	end
-	cleanup = {}
-	if runtime then
-		runtime.active = false
-		runtime = nil
-		api.nvim_del_augroup_by_name("AutopilotRuntime")
-		api.nvim_del_user_command("Autopilot")
+	if current.pending then
+		return "Generating"
 	end
-	opts = nil
-	next_request_ms = 0
-	M.dismiss()
-	render = nil
-	if job then
-		pcall(vim.fn.chanclose, job, "stdin")
-		job = nil
+	if current.available or current.result then
+		return "Ready"
 	end
-	pcall(api.nvim_del_augroup_by_name, "AutopilotInline")
-	for lhs, fn in pairs(bindings) do
-		if vim.fn.maparg(lhs, "i", false, true).callback == fn then
-			vim.keymap.del("i", lhs)
-		end
-	end
-	bindings = {}
+	return current.done and "Idle" or "Waiting"
 end
 
-function M.setup(settings)
-	M.stop()
-	local sensitive
-	opts, file_policy, sensitive = config.resolve(settings, warn)
-	local interfaces = opts.completion
+function M.setup(options, state, policy)
+	opts, runtime, file_policy = options, state, policy
 	render = new_render(opts, function(s)
 		return current == s
 	end, valid, M.dismiss)
-	runtime = require("autopilot.runtime")(opts, get_key, file_policy, sensitive, M.dismiss, function(buf)
-		if not current or current.buf ~= buf then
-			return "Idle"
-		end
-		if current.pending then
-			return "Generating"
-		end
-		if current.available or current.result then
-			return "Ready"
-		end
-		return current.done and "Idle" or "Waiting"
-	end)
-	local group = api.nvim_create_augroup("AutopilotInline", {})
-	local function on(events, fn)
-		api.nvim_create_autocmd(events, { group = group, callback = fn })
-	end
-	local function highlight()
-		api.nvim_set_hl(0, "AutopilotWaiting", { default = true, link = "Comment" })
-		api.nvim_set_hl(0, "AutopilotIndicator", { default = true, link = "NonText" })
-		api.nvim_set_hl(0, "AutopilotSpinner", { default = true, link = "Special" })
-	end
-	highlight()
-	on("ColorScheme", highlight)
-	on({ "FileType", "InsertEnter", "TextChangedI", "CursorMovedI", "CompleteDone", "BufFilePost" }, schedule)
-	on({ "InsertLeave", "BufLeave", "WinLeave" }, M.dismiss)
-	on({ "CompleteChanged", "TextChangedP" }, schedule)
-	if interfaces.blink then
-		api.nvim_create_autocmd("User", {
-			group = group,
-			pattern = { "BlinkCmpMenuOpen", "BlinkCmpMenuClose" },
-			callback = function(ev)
-				visibility(ev.match == "BlinkCmpMenuOpen")
-			end,
-		})
-	end
-	if interfaces.cmp then
-		table.insert(cleanup, require("autopilot.completion.cmp")(group, visibility))
-	end
-	if interfaces.lsp or interfaces.lsp_inline then
-		table.insert(cleanup, require("autopilot.completion.lsp")(group, interfaces))
-	end
-	on("VimLeavePre", M.stop)
-	if not interfaces.inline then
-		return
-	end
-	for action, lhs in pairs(opts.mappings) do
-		if lhs and vim.fn.maparg(lhs, "i") == "" then
-			local fn = ({ dismiss = M.dismiss, next = M.next, prev = M.prev })[action]
-				or function()
-					M.accept(action)
-				end
-			vim.keymap.set("i", lhs, fn, { desc = "Autopilot " .. action })
-			bindings[lhs] = fn
-		end
-	end
 end
 
+function M.stop()
+	opts, runtime, file_policy = nil, nil, nil
+	next_request_ms = 0
+	M.dismiss()
+	render = nil
+	engine.stop()
+end
+
+M.warn = warn
+M.schedule = schedule
 return M
