@@ -5,8 +5,9 @@ pub struct Request {
     pub report_mode: bool,
     pub stream: bool,
     pub url: String,
+    pub timeout: std::time::Duration,
     pub body: Value,
-    pub headers: Vec<String>,
+    pub headers: Vec<(&'static str, String)>,
     pub markdown: bool,
     pub response: Response,
 }
@@ -18,6 +19,7 @@ impl Request {
             report_mode: completion && response.local() && input["report_mode"] == true,
             stream: completion && input["stream"] == true,
             url,
+            timeout: std::time::Duration::from_secs(if completion { 20 } else { 2 }),
             body,
             headers: vec![],
             markdown: completion && input["filetype"] == "markdown",
@@ -48,21 +50,7 @@ pub(crate) fn unfence(text: &str) -> &str {
 }
 
 impl Request {
-    pub fn parse(&self, raw: &str) -> Result<String> {
-        let (data, status) = raw.rsplit_once('\x1e').ok_or("Invalid HTTP response")?;
-        match status {
-            "200" => {}
-            "401" | "403" => return Err("Provider rejected credentials"),
-            "404" => {
-                return Err(if self.response.local() {
-                    "Missing Ollama model. Run ollama pull for the configured model"
-                } else {
-                    "Model or endpoint not found"
-                });
-            }
-            "429" => return Err("Provider rate limit reached"),
-            _ => return Err("Provider rejected request. Check model and endpoint"),
-        }
+    pub fn parse(&self, data: &str) -> Result<String> {
         let v: Value = serde_json::from_str(data).map_err(|_| "Invalid provider JSON")?;
         if matches!(
             self.response,

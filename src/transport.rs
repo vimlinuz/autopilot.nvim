@@ -1,138 +1,83 @@
 use crate::{Result, providers::Response, request::Request, stream::Stream};
-use std::{
-    io::{BufRead, BufReader, Read, Write},
-    process::{Child, Command, Stdio},
-};
+use reqwest::{Client, redirect::Policy};
 
-const UNAVAILABLE: &str = "Ollama unavailable. Start ollama serve and check the local model";
+const MAX_BYTES: usize = 1 << 20;
 
-// Curl config syntax requires quoting backslashes and double quotes.
-pub(crate) fn quote(value: &str) -> String {
-    format!("\"{}\"", value.replace('\\', "\\\\").replace('"', "\\\""))
+pub fn client() -> Result<Client> {
+    Client::builder()
+        .redirect(Policy::none())
+        .no_proxy()
+        .pool_max_idle_per_host(1)
+        .build()
+        .map_err(|_| "Cannot initialize HTTP client")
 }
 
-impl Request {
-    pub fn start(&self) -> Result<Child> {
-        let mut command = Command::new("curl");
-        // Keep unrelated credentials out of child environments even outside Neovim.
-        command.env_clear();
-        for var in ["PATH", "SSL_CERT_FILE"] {
-            if let Some(value) = std::env::var_os(var) {
-                command.env(var, value);
-            }
-        }
-        command.args([
-            "-q",
-            "--silent",
-            "--no-buffer",
-            "--fail",
-            "--globoff",
-            "--proto",
-            "=http,https",
-            "--max-time",
-            if self.response == Response::Capabilities {
-                "2"
-            } else {
-                "20"
-            },
-            "--max-filesize",
-            "1048576",
-            "--write-out",
-            "\x1e%{http_code}",
-            "--header",
-            "Content-Type: application/json",
-            "--config",
-            "-",
-        ]);
-        if self.response.local() || self.url.starts_with("http://127.0.0.1:") {
-            command.args(["--noproxy", "*"]);
-        }
-        let mut child = command
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .map_err(|_| "Cannot start curl")?;
-        let mut config = format!("url = {}\n", quote(&self.url));
-        for header in &self.headers {
-            config.push_str(&format!("header = {}\n", quote(header)));
-        }
-        config.push_str(&format!(
-            "data-binary = {}\n",
-            quote(&self.body.to_string())
-        ));
-        if child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(config.as_bytes())
-            .is_err()
-        {
-            stop(child);
-            return Err("Cannot write request");
-        }
-        Ok(child)
-    }
-}
-pub fn stop(mut child: Child) {
-    let _ = child.kill();
-    let _ = child.wait();
-}
-
-pub fn read(
-    stdout: impl Read,
-    request: &Request,
-    progress: impl Fn(String),
-) -> (String, Result<Stream>) {
-    // Curl appends a record separator and status without a newline.
-    // Only complete lines can produce previews, even on a mid-token timeout.
-    let mut raw = Vec::new();
-    let mut reader = BufReader::new(stdout);
-    let mut stream = Stream::default();
-    let mut result = Ok(());
-    loop {
-        let offset = raw.len();
-        match reader.read_until(b'\n', &mut raw) {
-            Ok(0) => break,
-            Ok(_) if request.stream && raw.last() == Some(&b'\n') && result.is_ok() => {
-                result = std::str::from_utf8(&raw[offset..])
-                    .map_err(|_| "Invalid provider response")
-                    .and_then(|line| stream.line(line, request, &progress));
-            }
-            Ok(_) => {}
-            Err(_) => {
-                result = Err("Invalid provider response");
-                break;
-            }
-        }
-    }
-    drop(reader);
-    let raw = String::from_utf8_lossy(&raw).into_owned();
-
-    (raw, result.map(|_| stream))
-}
-
-pub fn finish(r: &Request, code: Option<i32>, raw: &str, stream: Result<Stream>) -> Result<String> {
-    let success = code == Some(0);
-    if code == Some(22) || (success && !raw.ends_with("\x1e200")) {
-        r.parse(raw)
-    } else if success
-        || (code == Some(28)
-            && raw.ends_with("\x1e200")
-            && stream.as_ref().is_ok_and(|s| s.received))
-    {
-        stream.and_then(|s| {
-            if s.received {
-                s.finish(r)
-            } else {
-                r.parse(raw)
-            }
-        })
+pub async fn send(client: &Client, r: &Request, progress: impl Fn(String)) -> Result<String> {
+    let failed = if r.response.local() {
+        "Ollama unavailable. Start ollama serve and check the local model"
     } else {
-        Err(if r.response.local() {
-            UNAVAILABLE
-        } else {
-            "Provider connection failed or timed out"
-        })
+        "Provider connection failed or timed out"
+    };
+    let mut post = client
+        .post(&r.url)
+        .timeout(r.timeout)
+        .header("Content-Type", "application/json")
+        .body(r.body.to_string());
+    for (name, value) in &r.headers {
+        post = post.header(*name, value);
+    }
+    let mut response = post.send().await.map_err(|_| failed)?;
+    match response.status().as_u16() {
+        200 => {}
+        401 | 403 => return Err("Provider rejected credentials"),
+        404 if r.response.local() => {
+            return Err("Missing Ollama model. Run ollama pull for the configured model");
+        }
+        404 => return Err("Model or endpoint not found"),
+        429 => return Err("Provider rate limit reached"),
+        _ => return Err("Provider rejected request. Check model and endpoint"),
+    }
+    if response
+        .content_length()
+        .is_some_and(|n| n > MAX_BYTES as u64)
+    {
+        return Err("Oversized provider response");
+    }
+    let mut raw = Vec::new();
+    let mut start = 0;
+    let mut stream = Stream::default();
+    loop {
+        let chunk = match response.chunk().await {
+            Ok(Some(chunk)) => chunk,
+            Ok(None) => break,
+            // Keep only fully decoded events if a stream stalls mid-token.
+            Err(e) if e.is_timeout() && stream.received => break,
+            Err(_) => return Err(failed),
+        };
+        if chunk.len() > MAX_BYTES - raw.len() {
+            return Err("Oversized provider response");
+        }
+        let offset = raw.len();
+        raw.extend_from_slice(&chunk);
+        if r.stream {
+            for (i, byte) in chunk.iter().enumerate() {
+                if *byte == b'\n' {
+                    let end = offset + i + 1;
+                    let line = std::str::from_utf8(&raw[start..end])
+                        .map_err(|_| "Invalid provider response")?;
+                    stream.line(line, r, &progress)?;
+                    start = end;
+                }
+            }
+        }
+    }
+    if stream.received {
+        return stream.finish(r);
+    }
+    let data = String::from_utf8(raw).map_err(|_| "Invalid provider response")?;
+    if r.response == Response::Capabilities {
+        Ok(data)
+    } else {
+        r.parse(&data)
     }
 }

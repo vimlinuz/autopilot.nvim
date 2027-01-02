@@ -1,28 +1,29 @@
-"""Run the engine with a curl shim that routes every request to loopback."""
+"""Run the engine with a test client that routes every request to loopback."""
 
 import json
 import os
 import select
-import shutil
 import subprocess
-import tempfile
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
 
 import opencode
 
 requests = []
+connections = []
 started = threading.Event()
 
 
 class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
     def log_message(self, *args):
         pass
 
     def do_POST(self):
         data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        connections.append(self.client_address)
         requests.append((self.path, self.headers, data))
         model = data.get("model")
         if model == "slow":
@@ -31,8 +32,9 @@ class Handler(BaseHTTPRequestHandler):
         status = {"redirect": 307, "missing": 404, "bad": 401}.get(model, 200)
         self.send_response(status)
         self.send_header("Location", "/leak")
-        self.end_headers()
         if model in ("live", "timeout") or ":streamGenerateContent" in self.path:
+            self.send_header("Connection", "close")
+            self.end_headers()
             gemini = ":streamGenerateContent?alt=sse" in self.path
             assert gemini or data["stream"]
             try:
@@ -88,41 +90,24 @@ class Handler(BaseHTTPRequestHandler):
             result = {"candidates": [{"content": {"parts": [part]}}]}
         else:
             result = {"choices": [{"message": message}]}
+        payload = b"invalid" if model == "invalid" else json.dumps(result).encode()
+        self.send_header("Content-Length", str(len(payload)))
+        self.end_headers()
         try:
-            self.wfile.write(
-                b"invalid" if model == "invalid" else json.dumps(result).encode()
-            )
-        except BrokenPipeError:
+            self.wfile.write(payload)
+        except (BrokenPipeError, ConnectionResetError):
             pass
 
 
-def run(folder, base):
-    shim = Path(folder) / "curl"
-    shim.write_text(f"""#!/usr/bin/env python3
-import os,sys,json
-args=sys.argv[1:]
-assert 'synthetic' not in str(args) and 'OPENAI_API_KEY' not in os.environ
-# Read only the URL directive. Leave the rest of stdin for real curl.
-line=bytes()
-while not line.endswith(bytes([10])):
-    byte=os.read(0,1)
-    assert byte
-    line+=byte
-url=json.loads(line.removeprefix(b'url = '))
-if b'timeout' in line:
-    args[args.index('--max-time')+1]='0.3'
-args.extend(['--url' ,'{base}/'+url.split('://')[1]])
-os.execv('{shutil.which("curl")}', ['curl',*args])
-""")
-    shim.chmod(0o700)
+def run(base):
     proc = subprocess.Popen(
-        ["target/debug/autopilot-nvim"],
+        ["target/debug/examples/mock", base.rsplit(":", 1)[1]],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         text=True,
         env={
             "OPENAI_API_KEY": "synthetic-foreign",
-            "PATH": folder + ":" + os.environ["PATH"],
+            "PATH": os.environ["PATH"],
         },
     )
     seq = 0
@@ -211,6 +196,7 @@ os.execv('{shutil.which("curl")}', ['curl',*args])
         if provider != "ollama":
             send(provider, key="")
             assert "key" in read()["error"]
+    assert len(set(connections)) == 1, "HTTP connection was not reused"
     send("ollama", mode="chat", filetype="markdown", chat={"include_examples": True})
     assert read()["text"] == "hello"
     prompt = requests[-1][2]["messages"][0]["content"]
@@ -455,11 +441,10 @@ os.execv('{shutil.which("curl")}', ['curl',*args])
 
 
 with (
-    tempfile.TemporaryDirectory() as folder,
     ThreadingHTTPServer(("127.0.0.1", 0), Handler) as http,
 ):
     threading.Thread(target=http.serve_forever, daemon=True).start()
-    run(folder, f"http://127.0.0.1:{http.server_port}")
+    run(f"http://127.0.0.1:{http.server_port}")
     http.shutdown()
 
 opencode.run()

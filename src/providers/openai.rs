@@ -49,7 +49,9 @@ pub(super) fn prepare(
         (body, Response::OpenAi)
     };
     let mut request = Request::new(input, url.into(), body, response);
-    request.headers.push(format!("Authorization: Bearer {key}"));
+    request
+        .headers
+        .push(("Authorization", format!("Bearer {key}")));
     Ok(request)
 }
 

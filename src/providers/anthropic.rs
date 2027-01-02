@@ -10,8 +10,10 @@ pub(super) fn prepare(input: &Value, model: &str, key: &str, prompt: &str) -> Re
         body,
         Response::Anthropic,
     );
-    request.headers.push(format!("x-api-key: {key}"));
-    request.headers.push("anthropic-version: 2023-06-01".into());
+    request.headers.push(("x-api-key", key.to_owned()));
+    request
+        .headers
+        .push(("anthropic-version", "2023-06-01".into()));
 
     request
 }

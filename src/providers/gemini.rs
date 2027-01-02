@@ -16,7 +16,7 @@ pub(super) fn prepare(input: &Value, model: &str, key: &str, prompt: &str) -> Re
     };
     let url = format!("https://generativelanguage.googleapis.com/v1beta/models/{model}:{method}");
     let mut request = Request::new(input, url, body, Response::Gemini);
-    request.headers.push(format!("x-goog-api-key: {key}"));
+    request.headers.push(("x-goog-api-key", key.to_owned()));
     Ok(request)
 }
 

@@ -5,9 +5,9 @@ import json
 import statistics
 import subprocess
 import sys
-import tempfile
+import threading
 import urllib.request
-from pathlib import Path
+from http.server import BaseHTTPRequestHandler, HTTPServer
 
 cases = [
     ("rust", "fn hello_", "world", '() { println!("Hello, world!"); }'),
@@ -22,21 +22,20 @@ cases = [
 variants = list(itertools.product(["prefix_first", "suffix_first"], [False, True]))
 results = {v: [] for v in variants}
 model = sys.argv[1] if len(sys.argv) > 1 else "qwen2.5-coder:7b"
-with tempfile.TemporaryDirectory() as folder:
-    # Capture the engine's actual request before applying benchmark-only sampling settings.
-    shim = Path(folder) / "curl"
-    shim.write_text(
-        f"#!{sys.executable}\n"
-        + r"""
-import json,sys
-body=json.loads(sys.stdin.read().split("data-binary = ")[1])
-print(json.dumps(dict(message=dict(content=body)))+"\x1e200",end="")
-"""
-    )
-    shim.chmod(0o700)
+
+
+class Capture(BaseHTTPRequestHandler):
+    def do_POST(self):
+        body = self.rfile.read(int(self.headers["Content-Length"])).decode()
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(json.dumps({"message": {"content": body}}).encode())
+
+
+with HTTPServer(("127.0.0.1", 0), Capture) as server:
+    threading.Thread(target=server.serve_forever, daemon=True).start()
     with subprocess.Popen(
-        ["target/debug/autopilot-nvim"],
-        env={"PATH": folder},
+        ["target/debug/examples/mock", str(server.server_port)],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         text=True,

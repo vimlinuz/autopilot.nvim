@@ -1,5 +1,4 @@
 use super::*;
-use crate::transport;
 
 #[test]
 fn capability_probe_does_not_send_context_or_stream() {
@@ -40,17 +39,4 @@ fn deltas_only_include_visible_text() {
         &mut text,
     );
     assert_eq!(text, "one two");
-}
-
-#[test]
-fn timeout_preserves_only_complete_stream_events() {
-    let input = json!({"provider":"openai","model":"demo","key":"test","stream":true});
-    let request = prepare(&input, &HashMap::new()).unwrap();
-    let data =
-        b"data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\ndata: {\"choices\":\x1e200";
-    let (raw, stream) = transport::read(&data[..], &request, |text| assert_eq!(text, "ok"));
-    assert_eq!(
-        transport::finish(&request, Some(28), &raw, stream).unwrap(),
-        "ok"
-    );
 }

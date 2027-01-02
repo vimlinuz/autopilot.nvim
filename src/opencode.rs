@@ -1,11 +1,5 @@
 //! OpenCode v2 temporary prompt sessions. Only the owned server receives context.
-use crate::{
-    Result,
-    prompt::chat_prompt,
-    request::unfence,
-    stream::Stream,
-    transport::{quote, stop},
-};
+use crate::{Result, prompt::chat_prompt, request::unfence, stream::Stream};
 use serde_json::{Value, json};
 use std::{
     io::{BufRead, BufReader, Write},
@@ -385,4 +379,14 @@ fn listen(
         }
     }
     Err(FAILED)
+}
+
+// Curl config syntax requires quoting backslashes and double quotes.
+pub(crate) fn quote(value: &str) -> String {
+    format!("\"{}\"", value.replace('\\', "\\\\").replace('"', "\\\""))
+}
+
+fn stop(mut child: Child) {
+    let _ = child.kill();
+    let _ = child.wait();
 }

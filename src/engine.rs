@@ -2,14 +2,12 @@ use crate::{
     Result,
     providers::{Response, prepare},
     request::Request,
-    stream::Stream,
-    transport::{self, stop},
+    transport,
 };
 use serde_json::{Value, json};
 use std::{
     collections::HashMap,
     io::{self, BufRead},
-    process::Child,
     sync::{Arc, mpsc},
     thread,
 };
@@ -17,11 +15,17 @@ use std::{
 enum Event {
     Input(Value),
     Progress(u64, String),
-    Finished(u64, String, Result<Stream>),
+    Finished(u64, Result<String>),
     Exit,
 }
 
-pub fn run() {
+pub fn run(configure: impl Fn(&mut Request)) {
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(1)
+        .enable_all()
+        .build()
+        .expect("Cannot start HTTP runtime");
+    let client = transport::client();
     let (tx, rx) = mpsc::channel();
     let stdin_tx = tx.clone();
     thread::spawn(move || {
@@ -40,33 +44,34 @@ pub fn run() {
     });
     let mut local = crate::opencode::Worker::default();
     let mut modes = HashMap::new();
-    let mut active: Option<(u64, Child, Arc<Request>)> = None;
+    let mut active: Option<(u64, tokio::task::JoinHandle<()>, Arc<Request>)> = None;
+    // Even when callers reuse an id, ignore queued events from aborted tasks.
+    let mut generation = 0_u64;
     let mut pending: Option<Value> = None;
     for event in rx {
         let input: Value = match event {
             Event::Exit => break,
             Event::Input(input) => input,
-            Event::Progress(id, text) => {
-                if active.as_ref().is_some_and(|a| a.0 == id) {
+            Event::Progress(token, text) => {
+                if token == generation
+                    && let Some((id, _, _)) = &active
+                {
                     println!("{}", json!({"id":id,"text":text,"partial":true}));
                 }
                 continue;
             }
-            Event::Finished(id, raw, stream) => {
-                if active.as_ref().map(|a| a.0) != Some(id) {
+            Event::Finished(token, result) => {
+                if token != generation {
                     continue;
                 }
-                let (_, mut child, r) = active.take().unwrap();
-                let code = child.wait().ok().and_then(|s| s.code());
-                let success = code == Some(0);
+                let Some((id, _, r)) = active.take() else {
+                    continue;
+                };
                 if let Some(mut input) = pending.take() {
-                    // Resolve the original request here so cancellation cannot revive stale input.
-                    let metadata = raw
-                        .strip_suffix("\x1e200")
-                        .and_then(|data| serde_json::from_str::<Value>(data).ok());
-                    if success
-                        && let Some(caps) =
-                            metadata.as_ref().and_then(|v| v["capabilities"].as_array())
+                    let metadata = result
+                        .ok()
+                        .and_then(|data| serde_json::from_str::<Value>(&data).ok());
+                    if let Some(caps) = metadata.as_ref().and_then(|v| v["capabilities"].as_array())
                     {
                         modes.insert(
                             r.body["model"].as_str().unwrap().to_owned(),
@@ -77,7 +82,6 @@ pub fn run() {
                     }
                     input
                 } else {
-                    let result = transport::finish(&r, code, &raw, stream);
                     let mut reply = match result {
                         Ok(text) => json!({"id":id,"text":text}),
                         Err(error) => json!({"id":id,"error":error}),
@@ -100,9 +104,9 @@ pub fn run() {
         if let Some(cancel) = input["cancel"].as_u64() {
             local.cancel(Some(cancel));
             if active.as_ref().is_some_and(|a| a.0 == cancel)
-                && let Some((_, child, _)) = active.take()
+                && let Some((_, task, _)) = active.take()
             {
-                stop(child);
+                task.abort();
                 pending = None;
             }
             continue;
@@ -110,8 +114,8 @@ pub fn run() {
         let Some(id) = input["id"].as_u64() else {
             continue;
         };
-        if let Some((_, child, _)) = active.take() {
-            stop(child);
+        if let Some((_, task, _)) = active.take() {
+            task.abort();
             pending = None;
         }
         local.cancel(None);
@@ -119,27 +123,30 @@ pub fn run() {
             local.submit(id, input);
             continue;
         }
-        match prepare(&input, &modes).and_then(|r| Ok((r.start()?, r))) {
-            Ok((mut child, request)) => {
-                let stdout = child.stdout.take().unwrap();
+        match prepare(&input, &modes).and_then(|r| Ok((client.clone()?, r))) {
+            Ok((client, mut request)) => {
+                configure(&mut request);
+                generation += 1;
+                let token = generation;
                 let request = Arc::new(request);
                 let reader_request = Arc::clone(&request);
                 let completed = tx.clone();
-                thread::spawn(move || {
-                    let (raw, stream) = transport::read(stdout, &reader_request, |text| {
-                        let _ = completed.send(Event::Progress(id, text));
-                    });
-                    let _ = completed.send(Event::Finished(id, raw, stream));
+                let task = runtime.spawn(async move {
+                    let result = transport::send(&client, &reader_request, |text| {
+                        let _ = completed.send(Event::Progress(token, text));
+                    })
+                    .await;
+                    let _ = completed.send(Event::Finished(token, result));
                 });
                 if request.response == Response::Capabilities {
                     pending = Some(input);
                 }
-                active = Some((id, child, request));
+                active = Some((id, task, request));
             }
             Err(error) => println!("{}", json!({"id":id,"error":error})),
         }
     }
-    if let Some((_, child, _)) = active {
-        stop(child)
+    if let Some((_, task, _)) = active {
+        task.abort()
     }
 }

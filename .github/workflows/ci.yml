@@ -38,7 +38,7 @@ jobs:
         run: nix develop -c cargo test --locked --all-targets
       - name: Test providers with the debug binary
         run: |
-          nix develop -c cargo build --locked
+          nix develop -c cargo build --locked --bins --example mock
           nix develop -c python tests/providers.py
       - name: Test headless Neovim with the Nix package
         run: |
