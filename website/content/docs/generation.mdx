@@ -101,7 +101,7 @@ A suggestion that starts with a newline may appear empty with the first setting.
 
 **Automatic stops for FIM** apply to Ollama, Mistral, DeepSeek and [custom FIM](/providers/#custom-fim). When the character immediately after the cursor is `)`, `]` or `}`, Autopilot adds it to the request’s stop list unless it is already there. For example, with `stop = { "\n" }` and the cursor just before `)`, the server receives both `"\n"` and `")"`.
 
-This helps avoid repeating a closing bracket. A server that honors `stop` can also end a nested expression early if it generates the same bracket inside the suggestion. Chat requests use only your configured stops.
+This helps avoid repeating a closing bracket. A server that honors `stop` can also end a nested expression early if it generates the same bracket inside the suggestion. Chat requests use only your configured stops. Autopilot also checks for [matching text after the cursor](/modes/#matching-text-after-the-cursor) when you accept a suggestion.
 
 ## Provider support
 

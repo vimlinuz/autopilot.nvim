@@ -14,7 +14,19 @@ All three settings show inline suggestions. Set `mode` in `setup()` or in a file
 
 In chat mode, Autopilot asks for a Markdown continuation in the surrounding style or includes the filetype in a code prompt. It strips a surrounding triple-backtick fence from code suggestions and preserves fences in Markdown.
 
-When the cursor is just before a lone closing `)`, `]` or `}` at the end of a line, Autopilot can reuse it if the first line of the suggestion closes the same pair. This also works with chat providers such as `opencode-local`. For example, accepting a function signature and body inside `bye()` keeps the closing parenthesis on the signature line.
+### Matching text after the cursor
+
+In both chat and FIM modes, Autopilot compares the text immediately after the cursor on the current line with the end of the suggestion’s first line and the end of the full suggestion. It replaces only the matching bytes and leaves the remaining text in place. This runs locally for every provider and requires no extra request.
+
+For example, with the cursor marked by `|` in `local function bye(|)`, a suggestion starting with `name)` can include the whole function body. Accepting it all at once or one line at a time gives the same result.
+
+```lua
+local function bye(name)
+  return "Bye, " .. name .. "!"
+end
+```
+
+The match can include more than punctuation. In `value|.name + other`, accepting `Item.name` gives `valueItem.name + other`. When more text follows the match, Autopilot skips matches shorter than three bytes. For nested calls, it checks the buffer’s `matchpairs` setting so accepting `inner()` in `outer(|)` keeps both closing parentheses.
 
 ### Automatic mode selection
 
