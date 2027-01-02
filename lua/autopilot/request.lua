@@ -421,7 +421,15 @@ function M.accept(kind)
 	clear(true)
 	local lines = vim.split(text, "\n", { plain = true })
 	local row, col = unpack(s.pos)
-	local reuse = overlap(api.nvim_get_current_line(), col, lines[1])
+	local line = api.nvim_get_current_line()
+	-- Keep the original match when a partial accept moves the cursor to another line.
+	local edit = s.remaining_edit
+	if not edit then
+		local size, head = overlap(line, col, available)
+		local finish = head > 0 and #available:match("^[^\n]*") or #available
+		edit = { offset = finish - size, size = size }
+	end
+	local reuse = math.min(edit.size, math.max(0, #text - edit.offset))
 	api.nvim_buf_set_text(s.buf, row - 1, col, row - 1, col + reuse, lines)
 	api.nvim_win_set_cursor(0, { row + #lines - 1, (#lines == 1 and col or 0) + #lines[#lines] })
 	local next_state = snapshot()
@@ -429,6 +437,7 @@ function M.accept(kind)
 	next_state.metadata = s.metadata
 	render.sweep(next_state, row, col, lines)
 	if rest ~= "" then
+		next_state.remaining_edit = { offset = math.max(0, edit.offset - #text), size = edit.size - reuse }
 		render.show(next_state, rest)
 	end
 	publish(next_state, rest ~= "" and rest or nil)

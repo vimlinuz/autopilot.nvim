@@ -46,7 +46,11 @@ return function(opts, is_current, valid, dismiss)
 		end
 		s.text, s.shown_index = text, s.index
 		local lines = vim.split(text, "\n", { plain = true })
-		local reuse = overlap(api.nvim_get_current_line(), s.pos[2], lines[1])
+		local _, reuse = overlap(api.nvim_get_current_line(), s.pos[2], text)
+		if s.remaining_edit then
+			local edit = s.remaining_edit
+			reuse = edit.offset + edit.size == #lines[1] and edit.size or 0
+		end
 		local preview = { { lines[1]:sub(1, #lines[1] - reuse), "Comment" } }
 		if s.index then
 			preview[2] = { ("  %d/%d"):format(s.index, opts.n_completions), "AutopilotIndicator" }
