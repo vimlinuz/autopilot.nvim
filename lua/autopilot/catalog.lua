@@ -5,6 +5,8 @@ local urls = {
 	mistral = "https://api.mistral.ai/v1/models",
 	deepseek = "https://api.deepseek.com/models",
 	openrouter = "https://openrouter.ai/api/v1/models",
+	opencode = "https://opencode.ai/inference/v1/models",
+	["opencode-go"] = "https://opencode.ai/inference/go/v1/models",
 	anthropic = "https://api.anthropic.com/v1/models",
 	gemini = "https://generativelanguage.googleapis.com/v1beta/models",
 }
@@ -17,6 +19,14 @@ local function model_name(provider, item)
 		if type(item.name) == "string" and not item.name:lower():find("cloud", 1, true) then
 			return item.name
 		end
+	elseif provider == "opencode" or provider == "opencode-go" then
+		if type(item.id) ~= "string" or (item.type and item.type ~= "chat") then
+			return
+		end
+		if item.id == "big-pickle" or item.id:match("%-free$") then
+			return
+		end
+		return item.id
 	elseif provider == "gemini" then
 		if
 			type(item.name) == "string"
