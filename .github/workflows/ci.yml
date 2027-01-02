@@ -44,6 +44,8 @@ jobs:
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.release)
     needs: check
     concurrency: crates-io-release
+    outputs:
+      tag: ${{ steps.plan.outputs.tag }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -78,3 +80,12 @@ jobs:
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             gh release create "$TAG" --target "$GITHUB_SHA" --generate-notes --title "$TAG"
           fi
+
+  binaries:
+    needs: release
+    if: needs.release.outputs.tag != ''
+    permissions:
+      contents: write
+    uses: ./.github/workflows/binaries.yml
+    with:
+      tag: ${{ needs.release.outputs.tag }}
