@@ -52,6 +52,8 @@ require("autopilot").setup({
 })
 ```
 
+With lazy.nvim, put `provider` and `model` in the existing `opts` table. Restart Neovim from a shell that has the key available. Run `:Autopilot status` in a sample file and verify the provider and model before entering Insert mode. If the route differs, check [filetype settings](#choose-a-provider-by-filetype) and [runtime overrides](runtime.md#choose-a-scope).
+
 Ollama uses the local server and needs no API key. For API providers, make the matching environment variable available to Neovim.
 
 | Provider and protocol                                                                    | Key environment variable | Model selection                   |
