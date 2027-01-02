@@ -114,3 +114,6 @@ pub fn prepare(input: &Value, modes: &HashMap<String, bool>) -> Result<Request> 
     }
     Ok(request)
 }
+
+#[cfg(test)]
+mod tests;
