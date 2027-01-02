@@ -4,20 +4,14 @@ local api = vim.api
 local config = require("autopilot.config")
 local get_key, keys = config.get_key, config.keys
 local file_policy
-local ns = api.nvim_create_namespace("autopilot")
-local accept_ns = api.nvim_create_namespace("autopilot.accept")
+local new_render = require("autopilot.render")
+local render
 local runtime
-local opts, job, current, timer, last_error
+local opts, job, current, last_error
 local serial = 0
 local next_request_ms = 0
 local bindings = {}
 local cleanup = {}
-local menu_open = false
-
-local function can_render()
-	return opts and opts.completion.inline and not menu_open and vim.fn.pumvisible() == 0
-end
-
 -- Resolve all consumers of one editor snapshot, including empty and failed
 -- requests. Keep the final suffix until the snapshot becomes stale.
 local function publish(s, text)
@@ -33,14 +27,6 @@ local function warn(message)
 	if message ~= last_error then
 		last_error = message
 		vim.notify("autopilot: " .. message, vim.log.levels.WARN)
-	end
-end
-
-local function stop_timer()
-	if timer and not timer:is_closing() then
-		timer:stop()
-		timer:close()
-		timer = nil
 	end
 end
 
@@ -61,8 +47,8 @@ local function finish_request(s, outcome)
 end
 
 local function clear(replacing)
-	stop_timer()
 	if current then
+		render.stop_timer(current)
 		if current.pending and job then
 			pcall(vim.fn.chansend, job, vim.json.encode({ cancel = current.id }) .. "\n")
 		end
@@ -70,10 +56,7 @@ local function clear(replacing)
 		if current.text and not replacing then
 			emit(current, "SuggestionDismissed")
 		end
-		if api.nvim_buf_is_valid(current.buf) then
-			api.nvim_buf_clear_namespace(current.buf, ns, 0, -1)
-			api.nvim_buf_clear_namespace(current.buf, accept_ns, 0, -1)
-		end
+		render.clear(current)
 		local old = current
 		current = nil
 		publish(old)
@@ -107,122 +90,11 @@ local function valid(s)
 		and vim.deep_equal(api.nvim_win_get_cursor(0), s.pos)
 end
 
-local function show(s, text)
-	if s.mark and s.text == text and s.shown_index == s.index then
-		return
-	end
-	if not can_render() then
-		return
-	end
-	s.text, s.shown_index = text, s.index
-	local lines = vim.split(text, "\n", { plain = true })
-	local preview = { { lines[1], "Comment" } }
-	if s.index then
-		preview[2] = { ("  %d/%d"):format(s.index, opts.n_completions), "AutopilotIndicator" }
-	end
-	local extra = {}
-	for i = 2, #lines do
-		extra[i - 1] = { { lines[i], "Comment" } }
-	end
-	s.mark = api.nvim_buf_set_extmark(s.buf, ns, s.pos[1] - 1, s.pos[2], {
-		id = s.mark,
-		virt_text = preview,
-		virt_text_pos = "inline",
-		virt_lines = extra,
-	})
-end
-
--- Fold new chunks into the current reveal without extending its deadline.
-local function reveal(s, text)
-	local animation = opts.stream_animation
-	local visible = s.text or ""
-	s.available = text
-	if not can_render() or not s.pending or not animation.enabled or not vim.startswith(text, visible) then
-		stop_timer()
-		s.revealing = false
-		show(s, text)
-		return
-	end
-	if s.revealing then
-		return
-	end
-
-	local interval = math.ceil(1000 / animation.fps)
-	local deadline = vim.uv.hrtime() / 1e6 + animation.duration
-	local function tick()
-		if current ~= s or not s.revealing then
-			return
-		end
-		timer = nil
-		if not valid(s) then
-			M.dismiss()
-			return
-		end
-		local remaining = deadline - vim.uv.hrtime() / 1e6
-		local frames = 1 + math.max(0, math.floor(remaining / interval))
-		local prefix = s.text or ""
-		local suffix = s.available:sub(#prefix + 1)
-		local count = vim.fn.strchars(suffix, 1)
-		if frames == 1 or count <= 1 then
-			s.revealing = false
-			show(s, s.available)
-			return
-		end
-		show(s, prefix .. vim.fn.strcharpart(suffix, 0, math.ceil(count / frames), 1))
-		timer = vim.defer_fn(tick, interval)
-	end
-	s.revealing = true
-	tick()
-end
-
-local function animate(s, phase, highlight, delay, deadline, finish)
-	local frame = 1
-	local function tick()
-		if current ~= s or s.available or (not deadline and not s.pending) then
-			return
-		end
-		timer = nil
-		if not valid(s) then
-			M.dismiss()
-			return
-		end
-		local interval = phase.interval
-		if deadline then
-			vim.uv.update_time()
-			interval = math.min(interval, deadline - vim.uv.now())
-			if interval <= 0 then
-				finish()
-				return
-			end
-		end
-		if not can_render() then
-			if deadline then
-				timer = vim.defer_fn(tick, interval)
-			end
-			return
-		end
-		s.spinner = api.nvim_buf_set_extmark(s.buf, ns, s.pos[1] - 1, s.pos[2], {
-			id = s.spinner,
-			virt_text = { { " " .. phase.frames[frame], highlight } },
-			virt_text_pos = "eol",
-			priority = 500,
-			hl_mode = "combine",
-		})
-		frame = frame % #phase.frames + 1
-		timer = vim.defer_fn(tick, interval)
-	end
-	if delay > 0 then
-		timer = vim.defer_fn(tick, delay)
-	else
-		tick()
-	end
-end
-
 local function select_choice(s, index)
 	s.index = index
 	s.available = s.choices[index].text
 	s.metadata = s.choices[index].metadata
-	show(s, s.available)
+	render.show(s, s.available)
 end
 
 local function receive(line)
@@ -249,15 +121,12 @@ local function receive(line)
 		}
 	end
 	if not s.available then
-		stop_timer()
+		render.stop_timer(s)
 	end
-	if s.spinner then
-		api.nvim_buf_del_extmark(s.buf, ns, s.spinner)
-		s.spinner = nil
-	end
+	render.hide_spinner(s)
 	if r.error or r.text == "" then
 		if s.choices and #s.choices > 0 then
-			stop_timer()
+			render.stop_timer(s)
 			s.revealing = false
 			select_choice(s, #s.choices)
 			publish(s, s.available)
@@ -276,7 +145,7 @@ local function receive(line)
 				return choice.text == r.text
 			end, { predicate = true })
 		then
-			stop_timer()
+			render.stop_timer(s)
 			s.revealing = false
 			select_choice(s, #s.choices)
 			publish(s, s.available)
@@ -285,7 +154,7 @@ local function receive(line)
 		table.insert(s.choices, { text = r.text, metadata = s.metadata })
 	end
 	if opts.completion.inline then
-		reveal(s, r.text)
+		render.reveal(s, r.text)
 	end
 	if not s.pending then
 		publish(s, r.text)
@@ -332,8 +201,7 @@ end
 local function request(s)
 	local was_waiting = s.spinner ~= nil
 	if was_waiting then
-		api.nvim_buf_del_extmark(s.buf, ns, s.spinner)
-		s.spinner = nil
+		render.hide_spinner(s)
 	end
 	if not valid(s) then
 		return
@@ -409,8 +277,8 @@ local function request(s)
 	else
 		vim.uv.update_time()
 		next_request_ms = vim.uv.now() + opts.throttle_ms
-		if opts.spinner and can_render() then
-			animate(s, opts.spinner.generating, "AutopilotSpinner", was_waiting and 0 or 180)
+		if opts.spinner and render.can_render() then
+			render.animate(s, opts.spinner.generating, "AutopilotSpinner", was_waiting and 0 or 180)
 		end
 	end
 end
@@ -442,14 +310,14 @@ local function queue(s, debounce)
 	end
 	local deadline = next_request_ms
 	local delay = math.max(debounce, deadline - vim.uv.now())
-	local waiting = opts.spinner and can_render() and delay > debounce
-	timer = vim.defer_fn(function()
+	local waiting = opts.spinner and render.can_render() and delay > debounce
+	s.timer = vim.defer_fn(function()
 		if current ~= s then
 			return
 		end
-		timer = nil
+		s.timer = nil
 		if waiting and valid(s) and file_policy(s.path) then
-			animate(s, opts.spinner.waiting, "AutopilotWaiting", 0, deadline, generate)
+			render.animate(s, opts.spinner.waiting, "AutopilotWaiting", 0, deadline, generate)
 		else
 			generate()
 		end
@@ -510,29 +378,31 @@ local function schedule()
 	if not opts or not opts.completion.inline then
 		return
 	end
-	if can_render() and eligible() then
+	if render.can_render() and eligible() then
 		local s = ensure_request()
 		if s.available and not s.mark then
-			show(s, s.available)
+			render.show(s, s.available)
 		end
 	elseif current then
 		if not (opts.completion.blink or opts.completion.cmp or opts.completion.lsp) then
 			M.dismiss()
 			return
 		end
-		api.nvim_buf_clear_namespace(current.buf, ns, 0, -1)
-		current.mark, current.spinner = nil, nil
+		render.hide(current)
 	end
 end
 
 local function visibility(open)
-	menu_open = open
+	if not render then
+		return
+	end
+	render.menu_open = open
 	schedule()
 end
 
 local function cycle(step)
 	local s = current
-	if not can_render() or not valid(s) or not s.choices or #s.choices == 0 then
+	if not render or not render.can_render() or not valid(s) or not s.choices or #s.choices == 0 then
 		return
 	end
 	local choices, index = s.choices, s.index
@@ -559,61 +429,9 @@ function M.prev()
 	cycle(-1)
 end
 
--- Mask only the inserted bytes, uncovering the editor's own syntax colors.
-local function sweep(s, row, col, lines)
-	local animation = opts.accept_animation
-	if not animation.enabled then
-		return
-	end
-	local spans = {}
-	for i, line in ipairs(lines) do
-		if line ~= "" then
-			table.insert(
-				spans,
-				{ row = row + i - 2, col = i == 1 and col or 0, text = line, count = vim.fn.strchars(line, 1) }
-			)
-		end
-	end
-	if #spans == 0 then
-		return
-	end
-	local started_at = vim.uv.hrtime()
-	local interval = math.ceil(1000 / animation.fps)
-	local function tick()
-		if current ~= s then
-			return
-		end
-		timer = nil
-		if not valid(s) then
-			M.dismiss()
-			return
-		end
-		local elapsed = (vim.uv.hrtime() - started_at) / 1e6
-		if elapsed >= animation.duration then
-			api.nvim_buf_clear_namespace(s.buf, accept_ns, 0, -1)
-			return
-		end
-		for _, span in ipairs(spans) do
-			local n = math.floor(span.count * elapsed / animation.duration)
-			if n ~= span.visible then
-				span.visible = n
-				local offset = #vim.fn.strcharpart(span.text, 0, n, 1)
-				span.id = api.nvim_buf_set_extmark(s.buf, accept_ns, span.row, span.col + offset, {
-					id = span.id,
-					end_col = span.col + #span.text,
-					hl_group = "Comment",
-					priority = 200,
-				})
-			end
-		end
-		timer = vim.defer_fn(tick, math.min(interval, math.ceil(animation.duration - elapsed)))
-	end
-	tick()
-end
-
 function M.accept(kind)
 	local s = current
-	if not can_render() or not valid(s) or not s.text then
+	if not render or not render.can_render() or not valid(s) or not s.text then
 		return
 	end
 	local available = s.available or s.text
@@ -632,9 +450,9 @@ function M.accept(kind)
 	local next_state = snapshot()
 	emit(s, "SuggestionAccepted")
 	next_state.metadata = s.metadata
-	sweep(next_state, row, col, lines)
+	render.sweep(next_state, row, col, lines)
 	if rest ~= "" then
-		show(next_state, rest)
+		render.show(next_state, rest)
 	end
 	publish(next_state, rest ~= "" and rest or nil)
 end
@@ -643,7 +461,7 @@ function M.stop()
 	for _, stop in ipairs(cleanup) do
 		stop()
 	end
-	cleanup, menu_open = {}, false
+	cleanup = {}
 	if runtime then
 		runtime.active = false
 		runtime = nil
@@ -653,6 +471,7 @@ function M.stop()
 	opts = nil
 	next_request_ms = 0
 	M.dismiss()
+	render = nil
 	if job then
 		pcall(vim.fn.chanclose, job, "stdin")
 		job = nil
@@ -671,6 +490,9 @@ function M.setup(settings)
 	local sensitive
 	opts, file_policy, sensitive = config.resolve(settings, warn)
 	local interfaces = opts.completion
+	render = new_render(opts, function(s)
+		return current == s
+	end, valid, M.dismiss)
 	runtime = require("autopilot.runtime")(opts, get_key, file_policy, sensitive, M.dismiss, function(buf)
 		if not current or current.buf ~= buf then
 			return "Idle"
