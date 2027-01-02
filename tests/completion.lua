@@ -158,8 +158,38 @@ local function check_overlap()
 			assert(api.nvim_buf_get_lines(buf, 0, 1, false)[1] == prefix .. "name)")
 			ap.accept()
 			assert(api.nvim_buf_get_lines(buf, 2, 3, false)[1] == "end")
-			print("completion tests passed")
-			vim.cmd("qa!")
+			local cases = {
+				{ "outer(", ")", "inner()", "outer(inner())" },
+				{ "outer(", ")", "inner())", "outer(inner())" },
+				{ "foo(", ")", "\n  inner()\n)", "foo(\n  inner()\n)", "line" },
+				{ "foo(", ");", "x);", "foo(x);" },
+				{ "value", ".name + other", "Item.name", "valueItem.name + other" },
+				{ "foo(", ") + bar", "x", "foo(x) + bar" },
+				{ "foo(", ")", "a + b)", "foo(a + b)", "word" },
+				{ "界", "末尾", "新末尾", "界新末尾" },
+			}
+			local function run(i)
+				local c = cases[i]
+				if not c then
+					print("completion tests passed")
+					vim.cmd("qa!")
+					return
+				end
+				body = c[3]
+				api.nvim_buf_set_lines(buf, 0, -1, false, { c[1] .. c[2] })
+				api.nvim_win_set_cursor(0, { 1, #c[1] })
+				api.nvim_exec_autocmds("CursorMovedI", {})
+				later(90, function()
+					if c[5] then
+						ap.accept(c[5])
+					end
+					ap.accept()
+					local actual = table.concat(api.nvim_buf_get_lines(buf, 0, -1, false), "\n")
+					assert(actual == c[4], i .. " got " .. actual)
+					run(i + 1)
+				end)
+			end
+			run(1)
 		end)
 	end)
 end
