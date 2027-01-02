@@ -29,7 +29,7 @@
             inputsFrom = [ fmt.config.build.devShell ];
             packages = with pkgs; [
               git
-              nodejs_24
+              nodejs_26
               cargo
               rustc
               rustfmt

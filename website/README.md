@@ -1,6 +1,6 @@
 # Documentation site
 
-Use Node 24 and run these commands from `website/`.
+Use Node 26 and run these commands from `website/`.
 
 ```sh
 npm ci
@@ -17,6 +17,6 @@ In the repository's Settings → Pages, choose **GitHub Actions** as the source.
 
 ## Checks
 
-The repository's `nix develop` shell includes Node 24. Run `npm ci` in `website/` after cloning or changing the lockfile. Run `npm run check` there to lint JavaScript, TypeScript, React, Next.js, accessibility and CSS with Oxlint and Stylelint, then generate route types and run TypeScript. The Documentation workflow runs these checks before building. The repository pre-commit hook checks the staged snapshot when website files change.
+The repository's `nix develop` shell includes Node 26. Run `npm ci` in `website/` after cloning or changing the lockfile. Run `npm run check` there to lint JavaScript, TypeScript, React, Next.js, accessibility and CSS with Oxlint and Stylelint, then generate route types and run TypeScript. The Documentation workflow runs these checks before building. The repository pre-commit hook checks the staged snapshot when website files change.
 
 From the repository root, run `nix fmt -- website` to format with treefmt and Prettier. Use `nix fmt -- --fail-on-change website` to return a failing exit code if formatting changes files.
