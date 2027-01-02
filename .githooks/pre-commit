@@ -26,3 +26,12 @@ nix develop -c bash -ec '
     cd "$1"
     bash scripts/lint.sh
 ' bash "$snapshot"
+
+if ! git diff --cached --quiet -- website; then
+    if [[ ! -d website/node_modules ]]; then
+        echo "Install site dependencies with nix develop -c npm ci --prefix website."
+        exit 1
+    fi
+    ln -s "$PWD/website/node_modules" "$snapshot/website/node_modules"
+    nix develop -c npm --prefix "$snapshot/website" run check
+fi
