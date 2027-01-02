@@ -72,7 +72,7 @@ local function eligible()
 		and not vim.tbl_contains(opts.exclude, vim.bo.filetype)
 end
 
-local function valid(s)
+local function same_editor(s)
 	return s
 		and current == s
 		and eligible()
@@ -80,6 +80,10 @@ local function valid(s)
 		and api.nvim_get_current_buf() == s.buf
 		and api.nvim_buf_get_name(s.buf) == s.path
 		and vim.bo[s.buf].filetype == s.filetype
+end
+
+local function valid(s)
+	return same_editor(s)
 		and api.nvim_buf_get_changedtick(s.buf) == s.tick
 		and vim.deep_equal(api.nvim_win_get_cursor(0), s.pos)
 end
@@ -91,15 +95,98 @@ local function select_choice(s, index)
 	render.show(s, s.available)
 end
 
+local function restart()
+	M.dismiss()
+	M.schedule()
+end
+
+-- Only advance past a single insertion at the old cursor. A move, replacement
+-- or change to the suffix (including autopairs) invalidates the prediction.
+local function try_reuse(s)
+	if not same_editor(s) or not (s.available or s.consumed) or not render.can_render() then
+		return false
+	end
+	local pos = api.nvim_win_get_cursor(0)
+	local tick = api.nvim_buf_get_changedtick(s.buf)
+	local col = s.pos[2]
+	if tick ~= s.tick + 1 or pos[1] ~= s.pos[1] or pos[2] <= col then
+		return false
+	end
+	local line = api.nvim_get_current_line()
+	if line:sub(1, col) .. line:sub(pos[2] + 1) ~= s.line then
+		return false
+	end
+	local typed = line:sub(col + 1, pos[2])
+	local available = s.available or ""
+	local ahead = #typed > #available
+	if ahead then
+		if not s.pending or opts.completion_reuse ~= "optimistic" or not vim.startswith(typed, available) then
+			return false
+		end
+	elseif not vim.startswith(available, typed) then
+		return false
+	end
+
+	render.stop_timer(s)
+	render.clear(s)
+	s.mark, s.text, s.revealing = nil, nil, false
+	s.pos, s.tick, s.line = pos, tick, line
+	s.choices, s.index = nil, nil
+	if s.remaining_edit then
+		s.remaining_edit.offset = math.max(0, s.remaining_edit.offset - #typed)
+	end
+	local rest = available:sub(#typed + 1)
+	s.available = rest ~= "" and rest or nil
+	if s.available then
+		render.show(s, rest)
+	end
+	if s.pending then
+		s.consumed = (s.consumed or "") .. typed
+		if ahead and not s.catchup then
+			local timer
+			timer = vim.defer_fn(function()
+				if current == s and s.catchup == timer then
+					restart()
+				end
+			end, 150)
+			s.catchup = timer
+		end
+	else
+		s.result = s.available
+	end
+	-- Completion adapters listening at the old cursor must not receive the new suffix.
+	local listeners = s.listeners
+	s.listeners = nil
+	for callback in pairs(listeners or {}) do
+		callback()
+	end
+	return true
+end
+
 local function receive(line)
 	local ok, r = pcall(vim.json.decode, line)
 	local s = current
 	if not ok or type(r) ~= "table" or not s or r.id ~= s.id or not s.pending then
 		return
 	end
-	if not valid(s) then
+	if not valid(s) and not try_reuse(s) then
 		M.dismiss()
 		return
+	end
+	-- Stream updates are cumulative, including the characters already typed.
+	if s.consumed and not r.error then
+		if not vim.startswith(r.text, s.consumed) then
+			if s.catchup and r.partial and vim.startswith(s.consumed, r.text) then
+				return
+			end
+			restart()
+			return
+		end
+		s.catchup = nil
+		r.text = r.text:sub(#s.consumed + 1)
+		if r.text == "" and r.partial then
+			return
+		end
 	end
 	if r.error or r.text == "" or r.partial ~= true then
 		finish_request(s, r.error and "Failed" or "Finished")
@@ -269,6 +356,7 @@ local function snapshot()
 		win = api.nvim_get_current_win(),
 		pos = api.nvim_win_get_cursor(0),
 		tick = api.nvim_buf_get_changedtick(0),
+		line = api.nvim_get_current_line(),
 	}
 	return current
 end
@@ -301,7 +389,7 @@ local function queue(s, debounce)
 end
 
 local function ensure_request()
-	if valid(current) then
+	if valid(current) or try_reuse(current) then
 		return current
 	end
 	M.dismiss()
@@ -348,7 +436,7 @@ function M._complete(name, buf, pos, callback)
 end
 
 local function schedule()
-	if current and not valid(current) then
+	if current and not valid(current) and not try_reuse(current) then
 		M.dismiss()
 	end
 	if not opts or not opts.completion.inline then
@@ -438,6 +526,7 @@ function M.accept(kind)
 	render.sweep(next_state, row, col, lines)
 	if rest ~= "" then
 		next_state.remaining_edit = { offset = math.max(0, edit.offset - #text), size = edit.size - reuse }
+		next_state.available = rest
 		render.show(next_state, rest)
 	end
 	publish(next_state, rest ~= "" and rest or nil)

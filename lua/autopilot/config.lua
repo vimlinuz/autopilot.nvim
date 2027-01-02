@@ -60,6 +60,7 @@ local function resolve_config(config, warn)
 		auto_install = true,
 		auto_update = true,
 		stream = true,
+		completion_reuse = "conservative",
 		n_completions = 1,
 		completion = { inline = true, blink = false, cmp = false, lsp = false, lsp_inline = false },
 		chat = { context_order = "prefix_first", include_examples = false },
@@ -134,6 +135,10 @@ local function resolve_config(config, warn)
 			assert(type(n) == "number" and n > 0 and n % 1 == 0, name .. "." .. key .. " must be a positive integer")
 		end
 	end
+	assert(
+		opts.completion_reuse == "conservative" or opts.completion_reuse == "optimistic",
+		"completion_reuse must be 'conservative' or 'optimistic'"
+	)
 	local throttle = opts.throttle_ms
 	assert(
 		type(throttle) == "number" and throttle >= 0 and throttle % 1 == 0,
