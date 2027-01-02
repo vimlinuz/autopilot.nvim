@@ -1,9 +1,6 @@
-use super::{Event, Result};
+use crate::{Result, providers::Response, request::Request};
 use serde_json::Value;
-use std::{
-    sync::mpsc::Sender,
-    time::{Duration, Instant},
-};
+use std::time::{Duration, Instant};
 
 #[derive(Default)]
 pub struct Stream {
@@ -15,13 +12,7 @@ pub struct Stream {
 }
 
 impl Stream {
-    pub fn line(
-        &mut self,
-        line: &str,
-        request: &super::Request,
-        id: u64,
-        tx: &Sender<Event>,
-    ) -> Result<()> {
+    pub fn line(&mut self, line: &str, request: &Request, progress: impl Fn(String)) -> Result<()> {
         let line = line.trim_end_matches(['\r', '\n']);
         let event;
         let payload = if request.response.local() {
@@ -61,7 +52,7 @@ impl Stream {
             let text = self.preview(request.markdown);
             if !text.trim().is_empty() && self.shown != text {
                 self.shown.clone_from(&text);
-                let _ = tx.send(Event::Progress(id, text));
+                progress(text);
                 self.last = Some(Instant::now());
             }
         }
@@ -102,9 +93,9 @@ impl Stream {
         text
     }
 
-    pub fn finish(&self, request: &super::Request) -> Result<String> {
+    pub fn finish(&self, request: &Request) -> Result<String> {
         let text = self.preview(request.markdown);
-        if text.trim().is_empty() && request.response != super::Response::Fim {
+        if text.trim().is_empty() && request.response != Response::Fim {
             return Err("Missing or oversized completion");
         }
         Ok(text)
