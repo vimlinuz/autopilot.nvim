@@ -1,4 +1,5 @@
 local M = {}
+local emit = require("autopilot.events").emit
 local context = require("autopilot.context")
 local api = vim.api
 local config = require("autopilot.config")
@@ -28,15 +29,6 @@ local function warn(message)
 		last_error = message
 		vim.notify("autopilot: " .. message, vim.log.levels.WARN)
 	end
-end
-
--- Only copy public metadata. Deliver after the editor transition so callbacks
--- can safely change plugin state, even when triggered from another autocmd.
-local function emit(s, name)
-	local data = vim.deepcopy(s.metadata)
-	vim.schedule(function()
-		api.nvim_exec_autocmds("User", { pattern = "Autopilot" .. name, modeline = false, data = data })
-	end)
 end
 
 local function finish_request(s, outcome)
