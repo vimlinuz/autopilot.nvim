@@ -50,6 +50,8 @@ export default async function Page(props: Props) {
               return <Link href={"/" + path}>{children}</Link>;
             },
             img: ({ src, alt }) => (
+              // Animated Markdown demos have varying dimensions and must retain their original frames.
+              // oxlint-disable-next-line nextjs/no-img-element
               <img src={"/autopilot.nvim/" + src} alt={alt} loading="lazy" />
             ),
             pre: ({ node }) => {

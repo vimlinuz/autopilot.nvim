@@ -1,3 +1,4 @@
+import Image from "next/image";
 import "./style.css";
 import { DocsLayout } from "fumadocs-ui/layouts/docs";
 import { tree, pages } from "./docs";
@@ -21,7 +22,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
             nav={{
               title: (
                 <span className="flex items-center gap-2 font-mono">
-                  <img
+                  <Image
                     width="26"
                     height="26"
                     src="/autopilot.nvim/mark.svg"
