@@ -23,6 +23,8 @@ Call `setup()` once with the settings you need. Each full example below is an al
 | `context_ratio` _number_                   | `0.75`                                                         | Share reserved for text before the cursor                                                                             |
 | `completion_reuse` _string_                | `"conservative"`                                               | [Keep matching ghost text as you type](/configuration/#completion-reuse)                                              |
 | `debounce_ms` _integer_                    | `350`                                                          | Wait after typing or moving before requesting a completion                                                            |
+| `adaptive_debounce` _table_                | `{ enabled = false }`                                          | Adjust the wait based on typing speed and the last edit                                                               |
+| `provider_throttle_ms` _table_             | `{}`                                                           | Independent minimum request intervals by provider                                                                     |
 | `throttle_ms` _integer_                    | `1000`                                                         | [Minimum time between completion requests](/configuration/#debounce-and-throttle)                                     |
 | `stream_animation` _table_                 | `{ enabled = true, duration = 80, fps = 30 }`                  | [Smooth text reveal](/configuration/#streaming-completions)                                                           |
 | `accept_animation` _table_                 | `{ enabled = true, duration = 160, fps = 60 }`                 | [Syntax color sweep](/configuration/#acceptance-animation)                                                            |
@@ -199,7 +201,42 @@ require("autopilot").setup({
 
 By default, Autopilot waits for 350 ms of inactivity before requesting a completion and leaves at least 1000 ms between request starts. These waits overlap.
 
-Autopilot keeps only the latest edit while waiting. Dismissing the suggestion or leaving Insert mode cancels the queued request. All buffers and providers in one Neovim instance share the interval. Separate Neovim instances schedule independently. Set `throttle_ms = 0` to use debounce alone.
+Autopilot keeps only the latest edit while waiting. Dismissing the suggestion or leaving Insert mode cancels the queued request. By default, all buffers and providers in one Neovim instance share the interval. Separate Neovim instances schedule independently. Set `throttle_ms = 0` to use debounce alone.
+
+#### Adaptive timing
+
+Enable adaptive debounce to shorten the wait after a pause, a newline, or a trigger character. This example shows the default delay values and two optional provider overrides.
+
+```lua
+require("autopilot").setup({
+  model = "qwen2.5-coder:7b",
+  debounce_ms = 350, -- rapid typing and cursor movement
+  adaptive_debounce = {
+    enabled = true,
+    slow_threshold_ms = 200,
+    slow_ms = 150,
+    newline_ms = 75,
+    trigger_ms = 100,
+  },
+  throttle_ms = 1000,
+  provider_throttle_ms = {
+    ollama = 250,
+    ["opencode-local"] = 500,
+  },
+})
+```
+
+The first edit after entering Insert mode and edits at least `slow_threshold_ms` apart use `slow_ms`. Moving onto a new line with only indentation before the cursor uses `newline_ms`. Typing `=` or `(` uses `trigger_ms`. These special cases take priority over typing speed. All times are non-negative integers in milliseconds.
+
+Each listed provider has its own interval across buffers and models. Unlisted providers share `throttle_ms`. Use `0` for a provider to disable its throttle. Shorter intervals can increase request volume and cost. OpenCode can use a remote model even when its server runs locally.
+
+To request inline ghost text immediately, add an Insert mode mapping after setup. No key is assigned by default.
+
+```lua
+vim.keymap.set("i", "<C-g><C-a>", require("autopilot").trigger, { desc = "Request inline completion" })
+```
+
+The shortcut skips debounce, respects the provider throttle, and reuses an active request or suggestion.
 
 ### Spinner
 
