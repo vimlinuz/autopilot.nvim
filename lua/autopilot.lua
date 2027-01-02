@@ -8,9 +8,10 @@ local opts, job, current, timer, last_error
 local serial = 0
 local next_request_ms = 0
 local bindings = {}
+local menu_open = false
 
 local function can_render()
-	return opts and opts.completion.inline and vim.fn.pumvisible() == 0
+	return opts and opts.completion.inline and not menu_open and vim.fn.pumvisible() == 0
 end
 
 -- Resolve all consumers of one editor snapshot, including empty and failed
@@ -604,8 +605,18 @@ local function schedule()
 			show(s, s.available)
 		end
 	elseif current then
-		M.dismiss()
+		if not opts.completion.blink then
+			M.dismiss()
+			return
+		end
+		api.nvim_buf_clear_namespace(current.buf, ns, 0, -1)
+		current.mark, current.spinner = nil, nil
 	end
+end
+
+local function visibility(open)
+	menu_open = open
+	schedule()
 end
 
 local function cycle(step)
@@ -718,6 +729,7 @@ function M.accept(kind)
 end
 
 function M.stop()
+	menu_open = false
 	if runtime then
 		runtime.active = false
 		runtime = nil
@@ -765,7 +777,7 @@ function M.setup(config)
 		binary = "autopilot-nvim",
 		stream = true,
 		n_completions = 1,
-		completion = { inline = true },
+		completion = { inline = true, blink = false },
 		chat = { context_order = "prefix_first", include_examples = false },
 		fim = { language_hint = false, indentation_hint = false },
 		accept_animation = { enabled = true, duration = 160, fps = 60 },
@@ -791,7 +803,7 @@ function M.setup(config)
 	}, vim.deepcopy(config or {}))
 	local interfaces = opts.completion
 	assert(type(interfaces) == "table", "completion must be a table")
-	for _, name in ipairs({ "inline" }) do
+	for _, name in ipairs({ "inline", "blink" }) do
 		assert(type(interfaces[name]) == "boolean", "completion." .. name .. " must be a boolean")
 	end
 	assert(
@@ -911,6 +923,15 @@ function M.setup(config)
 	on({ "FileType", "InsertEnter", "TextChangedI", "CursorMovedI", "CompleteDone", "BufFilePost" }, schedule)
 	on({ "InsertLeave", "BufLeave", "WinLeave" }, M.dismiss)
 	on({ "CompleteChanged", "TextChangedP" }, schedule)
+	if interfaces.blink then
+		api.nvim_create_autocmd("User", {
+			group = group,
+			pattern = { "BlinkCmpMenuOpen", "BlinkCmpMenuClose" },
+			callback = function(ev)
+				visibility(ev.match == "BlinkCmpMenuOpen")
+			end,
+		})
+	end
 	on("VimLeavePre", M.stop)
 	if not interfaces.inline then
 		return
