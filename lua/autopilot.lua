@@ -8,6 +8,7 @@ local opts, job, current, timer, last_error
 local serial = 0
 local next_request_ms = 0
 local bindings = {}
+local cleanup = {}
 local menu_open = false
 
 local function can_render()
@@ -605,7 +606,7 @@ local function schedule()
 			show(s, s.available)
 		end
 	elseif current then
-		if not opts.completion.blink then
+		if not (opts.completion.blink or opts.completion.cmp) then
 			M.dismiss()
 			return
 		end
@@ -729,7 +730,10 @@ function M.accept(kind)
 end
 
 function M.stop()
-	menu_open = false
+	for _, stop in ipairs(cleanup) do
+		stop()
+	end
+	cleanup, menu_open = {}, false
 	if runtime then
 		runtime.active = false
 		runtime = nil
@@ -777,7 +781,7 @@ function M.setup(config)
 		binary = "autopilot-nvim",
 		stream = true,
 		n_completions = 1,
-		completion = { inline = true, blink = false },
+		completion = { inline = true, blink = false, cmp = false },
 		chat = { context_order = "prefix_first", include_examples = false },
 		fim = { language_hint = false, indentation_hint = false },
 		accept_animation = { enabled = true, duration = 160, fps = 60 },
@@ -803,7 +807,7 @@ function M.setup(config)
 	}, vim.deepcopy(config or {}))
 	local interfaces = opts.completion
 	assert(type(interfaces) == "table", "completion must be a table")
-	for _, name in ipairs({ "inline", "blink" }) do
+	for _, name in ipairs({ "inline", "blink", "cmp" }) do
 		assert(type(interfaces[name]) == "boolean", "completion." .. name .. " must be a boolean")
 	end
 	assert(
@@ -931,6 +935,9 @@ function M.setup(config)
 				visibility(ev.match == "BlinkCmpMenuOpen")
 			end,
 		})
+	end
+	if interfaces.cmp then
+		table.insert(cleanup, require("autopilot.completion.cmp")(group, visibility))
 	end
 	on("VimLeavePre", M.stop)
 	if not interfaces.inline then
