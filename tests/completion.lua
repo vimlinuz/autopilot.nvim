@@ -2,6 +2,20 @@ vim.opt.runtimepath:prepend(vim.fn.getcwd())
 local api = vim.api
 local ap = require("autopilot")
 local buf = api.nvim_get_current_buf()
+
+local function check_stopped()
+	ap.stop()
+	ap.dismiss()
+	ap.accept()
+	ap.next()
+	ap.prev()
+	assert(not ap._enabled("inline"))
+	assert(vim.fn.exists(":Autopilot") == 0)
+	assert(vim.fn.exists("#AutopilotInline") == 0)
+end
+
+check_stopped()
+
 local function later(ms, fn)
 	vim.defer_fn(function()
 		local ok, err = xpcall(fn, debug.traceback)
@@ -31,11 +45,15 @@ rawset(vim.fn, "chansend", function(_, data)
 	local reply = stdout
 	later(10, function()
 		reply(9999, { vim.json.encode({ id = request.id, text = "nt", partial = true }), "" })
-		reply(9999, { vim.json.encode({ id = request.id, text = "ntln!()\nnext" }), "" })
+		local line = vim.json.encode({ id = request.id, text = "ntln!()\nnext" })
+		reply(9999, { line:sub(1, 5) })
+		reply(9999, { line:sub(6), "" })
 	end)
 	return 1
 end)
 
+ap.setup({ model = "test" })
+check_stopped()
 ap.setup({ model = "test" })
 assert(not package.loaded["autopilot.completion"] and not package.loaded["autopilot.completion.lsp"])
 assert(not pcall(ap.setup, { completion = { blink = "yes" } }))

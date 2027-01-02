@@ -36,6 +36,7 @@ jobs:
       - name: Test headless Neovim with the Nix package
         run: |
           nix build -L
+          nix develop -c nvim --clean --headless -l tests/runtime.lua
           nix develop -c python tests/editor.py
           nix develop -c nvim --clean --headless -c "luafile tests/completion.lua"
 
