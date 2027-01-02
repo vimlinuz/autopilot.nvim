@@ -3,6 +3,7 @@ import { ServerCodeBlock } from "fumadocs-ui/components/codeblock.rsc";
 import Markdown from "react-markdown";
 import gfm from "remark-gfm";
 import slugify from "rehype-slug";
+import GithubSlugger from "github-slugger";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { pages } from "../docs";
@@ -22,6 +23,7 @@ export async function generateMetadata(props: Props) {
 }
 export default async function Page(props: Props) {
   const { body, id } = await getPage(props);
+  const slugger = new GithubSlugger();
   const toc = Array.from(
     body.matchAll(/^(#{2,3}) (.+)$/gm),
     ([, level, heading]) => {
@@ -29,7 +31,7 @@ export default async function Page(props: Props) {
       return {
         title,
         depth: level.length,
-        url: "#" + title.toLowerCase().replaceAll(" ", "-"),
+        url: "#" + slugger.slug(title),
       };
     },
   );
