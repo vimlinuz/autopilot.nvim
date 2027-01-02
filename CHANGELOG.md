@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0](https://github.com/vimlinuz/autopilot.nvim/compare/v0.2.0...v0.3.0) (2027-01-02)
+
+
+### Features
+
+* **completion:** reuse matching inline suggestions as users type ([e3878a5](https://github.com/vimlinuz/autopilot.nvim/commit/e3878a53b7501d3d6c158801747e6454c74780e4))
+
 ## [0.2.0] - 2027-01-02
 
 ### Added
