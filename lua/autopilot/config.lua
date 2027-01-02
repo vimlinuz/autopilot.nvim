@@ -1,0 +1,180 @@
+local keys = {
+	openai = "OPENAI_API_KEY",
+	groq = "GROQ_API_KEY",
+	openrouter = "OPENROUTER_API_KEY",
+	anthropic = "ANTHROPIC_API_KEY",
+	gemini = "GEMINI_API_KEY",
+	custom = "AUTOPILOT_API_KEY",
+}
+
+local function get_key(route)
+	local provider = route.provider
+	if provider == "ollama" then
+		return
+	end
+	if route.api_key then
+		local ok, key = pcall(route.api_key, provider)
+		if not ok or type(key) ~= "string" then
+			return nil, "key callback failed"
+		end
+		return key
+	end
+	if keys[provider] then
+		return vim.env[keys[provider]]
+	end
+end
+
+local function validate_route(route)
+	assert(route.stream == nil or type(route.stream) == "boolean", "stream must be a boolean")
+	local size, ratio = route.context_window, route.context_ratio
+	assert(
+		size == nil or (type(size) == "number" and size > 0 and size % 1 == 0),
+		"context_window must be a positive integer"
+	)
+	assert(
+		ratio == nil or (type(ratio) == "number" and ratio >= 0 and ratio <= 1),
+		"context_ratio must be between 0 and 1"
+	)
+	assert(
+		route.mode == nil or route.mode == "chat" or route.mode == "fim" or route.mode == "auto",
+		"Expected mode 'chat', 'fim' or 'auto'"
+	)
+	assert(route.mode ~= "fim" or route.provider == "ollama", "FIM requires Ollama")
+end
+
+local function resolve_config(config, warn)
+	local opts = vim.tbl_deep_extend("force", {
+		provider = "ollama",
+		binary = "autopilot-nvim",
+		stream = true,
+		n_completions = 1,
+		completion = { inline = true, blink = false, cmp = false, lsp = false, lsp_inline = false },
+		chat = { context_order = "prefix_first", include_examples = false },
+		fim = { language_hint = false, indentation_hint = false },
+		accept_animation = { enabled = true, duration = 160, fps = 60 },
+		stream_animation = { enabled = true, duration = 80, fps = 30 },
+		debounce_ms = 350,
+		throttle_ms = 1000,
+		context_window = 4096,
+		context_ratio = 0.75,
+		spinner = true,
+		models_by_filetype = {},
+		model_picker = { model_scope = "buffer" },
+		allow_sensitive_files = false,
+		extra_sensitive_patterns = {},
+		exclude = { "gitcommit", "gitrebase", "dotenv" },
+		mappings = {
+			accept = "<M-a>",
+			word = "<M-w>",
+			line = "<M-l>",
+			dismiss = "<M-e>",
+			next = "<M-]>",
+			prev = "<M-[>",
+		},
+	}, vim.deepcopy(config or {}))
+	local interfaces = opts.completion
+	assert(type(interfaces) == "table", "completion must be a table")
+	for _, name in ipairs({ "inline", "blink", "cmp", "lsp", "lsp_inline" }) do
+		assert(type(interfaces[name]) == "boolean", "completion." .. name .. " must be a boolean")
+	end
+	for name, version in pairs({ lsp = "0.11", lsp_inline = "0.12" }) do
+		if interfaces[name] and vim.fn.has("nvim-" .. version) == 0 then
+			interfaces[name] = false
+			warn(name .. " requires Neovim " .. version .. "+")
+		end
+	end
+	if interfaces.lsp_inline then
+		interfaces.inline = false
+	end
+	assert(
+		type(opts.n_completions) == "number" and opts.n_completions >= 1 and opts.n_completions % 1 == 0,
+		"n_completions must be a positive integer"
+	)
+	if opts.n_completions == 1 then
+		opts.mappings.next, opts.mappings.prev = nil, nil
+	end
+	assert(
+		type(opts.chat) == "table"
+			and (opts.chat.context_order == "prefix_first" or opts.chat.context_order == "suffix_first")
+			and type(opts.chat.include_examples) == "boolean",
+		"Expected chat.context_order 'prefix_first' or 'suffix_first' and boolean chat.include_examples"
+	)
+	assert(
+		type(opts.fim) == "table"
+			and type(opts.fim.language_hint) == "boolean"
+			and type(opts.fim.indentation_hint) == "boolean",
+		"Expected boolean fim.language_hint and fim.indentation_hint"
+	)
+	opts.spinner = require("autopilot.spinner")(opts.spinner)
+	for _, name in ipairs({ "stream_animation", "accept_animation" }) do
+		local animation = opts[name]
+		assert(
+			type(animation) == "table" and type(animation.enabled) == "boolean",
+			"Expected " .. name .. ".enabled boolean"
+		)
+		for _, key in ipairs({ "duration", "fps" }) do
+			local n = animation[key]
+			assert(type(n) == "number" and n > 0 and n % 1 == 0, name .. "." .. key .. " must be a positive integer")
+		end
+	end
+	local throttle = opts.throttle_ms
+	assert(
+		type(throttle) == "number" and throttle >= 0 and throttle % 1 == 0,
+		"throttle_ms must be a non-negative integer"
+	)
+	local file_policy, sensitive = require("autopilot.privacy")(opts)
+	local options = require("autopilot.options")
+	opts.options = options(opts.provider, opts.options)
+	local function resolve(provider, settings)
+		return options(provider, settings, provider == opts.provider and opts.options or nil)
+	end
+	local policy = opts.allow_sensitive_files
+	if type(policy) == "table" and policy.ollama_model ~= nil then
+		policy.options = resolve("ollama", policy.options)
+		assert(type(policy.ollama_model) == "string" and policy.ollama_model:find("%S"), "Expected an Ollama model")
+		assert(policy.overrides == nil or type(policy.overrides) == "table", "Expected a table of model overrides")
+		for path, model in pairs(policy.overrides or {}) do
+			assert(
+				type(path) == "string" and path ~= "" and type(model) == "string" and model:find("%S"),
+				"Expected a filename mapped to an Ollama model"
+			)
+		end
+	elseif type(policy) ~= "boolean" then
+		assert(vim.islist(policy), "allow_sensitive_files must be a boolean, list or Ollama configuration")
+		for _, entry in ipairs(opts.allow_sensitive_files) do
+			if type(entry) ~= "string" then
+				assert(
+					type(entry) == "table"
+						and type(entry.path) == "string"
+						and type(entry.ollama_model) == "string"
+						and entry.ollama_model:find("%S"),
+					"Expected a filename or { path, ollama_model }"
+				)
+				entry.options = resolve("ollama", entry.options)
+			end
+		end
+	end
+	validate_route(opts)
+	for ft, override in pairs(opts.models_by_filetype) do
+		if type(override) ~= "string" then
+			local message = "Invalid models_by_filetype entry for " .. tostring(ft)
+			assert(
+				type(override) == "table" and type(override.model) == "string" and override.model:find("%S"),
+				message
+			)
+			assert(override.provider == "ollama" or keys[override.provider], message .. ": unknown provider")
+			validate_route(override)
+			override.options = resolve(override.provider, override.options)
+			if override.provider == "custom" then
+				assert(
+					type(override.endpoint) == "string" and override.endpoint:find("%S"),
+					message .. ": missing endpoint"
+				)
+			end
+		end
+	end
+
+	return opts, file_policy, sensitive
+end
+
+return { resolve = resolve_config, get_key = get_key, keys = keys }
