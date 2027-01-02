@@ -632,7 +632,7 @@ To release, update the package version in `Cargo.toml` and refresh `Cargo.lock` 
 
 Run `git config --local core.hooksPath .githooks` once per clone to enable the pre-commit hook. It formats and restages changed files with treefmt (`nix fmt`), then runs Clippy, Luacheck, Ruff, Statix and Deadnix on the staged snapshot. If a file has both staged and unstaged edits, the hook stops before formatting.
 
-Use `nix fmt` to format the project. Treefmt runs rustfmt for Rust, StyLua for Lua, Ruff for Python, nixfmt for Nix and Prettier for Markdown. For Rust alone, run `nix develop -c cargo fmt --all`.
+Use `nix fmt` to format the project. Treefmt runs rustfmt for Rust, StyLua for Lua, Ruff for Python, nixfmt for Nix and Prettier for Markdown, JavaScript, TypeScript, CSS, JSON and YAML. See the [website checks](https://github.com/vimlinuz/autopilot.nvim/blob/main/website/README.md#checks) for site dependencies and lint commands. For Rust alone, run `nix develop -c cargo fmt --all`.
 
 The flake pins nixpkgs and treefmt-nix. After fetching dependencies, the integration tests need no provider accounts, weights or external AI calls. They use synthetic text, temporary homes for headless Neovim and loopback HTTP. Run from the checkout:
 
