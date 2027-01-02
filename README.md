@@ -21,17 +21,65 @@ Inline AI completions for Neovim 0.10+. Use local Ollama models or an API provid
 
 ## Install
 
-Install both the **Lua plugin** and the **Rust engine**. Add `vimlinuz/autopilot.nvim` through your plugin manager or clone the repository and add its directory to Neovim's runtime path.
+You need Neovim 0.10+ and curl 8.4+ on your PATH. On Linux and macOS (x86-64 or ARM64) and Windows (x86-64), you can use a prebuilt engine without installing Rust. Linux builds target glibc.
 
-**With Cargo** (Rust 1.88+ and curl 8.4+)
+### With lazy.nvim
 
-Once the first [crates.io release](https://crates.io/crates/autopilot-nvim) is available, install the engine from any directory.
+Add this plugin spec and run `:Lazy sync`.
+
+```lua
+{
+  "vimlinuz/autopilot.nvim",
+  build = ":AutopilotInstall",
+  opts = {
+    provider = "ollama",
+    model = "qwen2.5-coder:1.5b",
+  },
+}
+```
+
+Run `:checkhealth autopilot` to see the selected engine and curl version. Then [start a local model](#try-a-local-model) or [configure an API provider](#choose-a-provider). With lazy.nvim, edit `opts` instead of calling `setup()` a second time.
+
+### With another plugin manager
+
+Install `vimlinuz/autopilot.nvim` and call `require("autopilot").setup({ model = "qwen2.5-coder:1.5b" })`. The first setup downloads the engine in the background if needed. Wait for the installation message before requesting a completion.
+
+### How engine selection works
+
+1. A custom `binary` path or executable name takes priority. A missing custom binary is a configuration error.
+2. If `autopilot-nvim` is on PATH, Autopilot uses that installation. You manage its version.
+3. Otherwise Autopilot uses the engine matching the plugin's `Cargo.toml` version under `vim.fn.stdpath("data") .. "/autopilot/bin"`. It downloads the binary and its SHA-256 checksum from the matching [GitHub release](https://github.com/vimlinuz/autopilot.nvim/releases) over HTTPS and verifies the file before activating it.
+
+Downloads require curl and a checksum tool (`sha256sum`, `shasum` or Windows PowerShell). A failed download leaves existing engines in place. Autopilot never compiles code automatically.
+
+| Command                  | Effect                                                                             |
+| ------------------------ | ---------------------------------------------------------------------------------- |
+| `:AutopilotInstall`      | Install the matching engine if missing. Wait for verification before returning.    |
+| `:AutopilotUpdate`       | Install the version required by the updated plugin. Update the plugin first.       |
+| `:AutopilotUninstall`    | Remove managed versions only. Disable automatic installation to keep them removed. |
+| `:checkhealth autopilot` | Check the engine path, platform and curl version.                                  |
+
+### Offline or manual installation
+
+Omit the lazy.nvim `build` hook and disable both automatic downloads. For example, to use a local executable, set these options in `opts` or `setup()`.
+
+```lua
+{
+  auto_install = false,
+  auto_update = false,
+  binary = "/absolute/path/to/autopilot-nvim",
+}
+```
+
+If you manage the engine on PATH, omit `binary`. For an unsupported platform or a failed download, choose one of the following methods.
+
+**With Cargo** (Rust 1.88+)
 
 ```sh
 cargo install --locked autopilot-nvim
 ```
 
-To build directly from the plugin checkout, run `cargo install --locked --path .` there.
+To build from the plugin checkout, run `cargo install --locked --path .` there.
 
 **With Nix** (from the checkout)
 
@@ -41,8 +89,6 @@ export PATH="$PWD/result/bin:$PATH"
 ```
 
 Launch Neovim from that shell. For a persistent installation, use `nix profile install .`. The Nix package includes curl on its search path.
-
-Check that Neovim can find the engine with `:echo exepath('autopilot-nvim')`. If the result is empty, set `binary` in your setup to the absolute path of the executable.
 
 > **Privacy:** Entering Insert mode can send unsaved text to your selected provider. Autopilot [blocks common sensitive filenames](#sensitive-files) by default. It cannot detect secrets inside ordinary files.
 
@@ -107,6 +153,8 @@ Call `setup()` once with the settings you need. Each full example below is an al
 | `extra_sensitive_patterns` | `{}`                                                           | Additional filename or path globs to block                                                      |
 | `endpoint`                 | Unset                                                          | [Custom provider URL](#custom-endpoint)                                                         |
 | `api_key`                  | [Provider environment variable](#choose-a-provider)            | Optional key callback for API providers                                                         |
+| `auto_install`             | `true`                                                         | Download the first managed engine during setup if no external engine is selected                |
+| `auto_update`              | `true`                                                         | Download a matching version during setup when another managed version exists                    |
 | `binary`                   | `"autopilot-nvim"`                                             | Engine executable name or absolute path                                                         |
 
 To disable completion in the current buffer, run `:lua vim.b.autopilot_disable = true`. Set it to `false` to resume. To stop the plugin across buffers, run `:lua require("autopilot").stop()`. Call `setup()` again to restart it.
@@ -622,15 +670,15 @@ These rules check paths only. They cannot identify secrets in unnamed buffers or
 
 ## Troubleshooting
 
-| Symptom                              | What to check                                                                                                                            |
-| ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| No suggestion appears                | Run `:echo exepath('autopilot-nvim')`, then `:messages`. Try a writable, ordinary buffer in Insert mode with the completion menu closed. |
-| Only one filetype fails              | Run `:set filetype?` and check `exclude`, `vim.b.autopilot_disable` and [blocked paths](#sensitive-files).                               |
-| Wrong model or provider              | Check the exact [filetype key](#choose-a-model-by-filetype) and any [sensitive-file override](#matching-rules-and-exceptions).           |
-| Ollama is unavailable or returns 404 | Run `ollama list`, start the service if needed, and verify the exact model tag.                                                          |
-| Code repeats what you typed          | Check [automatic FIM detection](#automatic-mode-selection). Restart Neovim if you replaced a model under the same tag.                   |
-| A shortcut does nothing              | Inspect the binding with `:verbose imap <M-a>` or the key you configured.                                                                |
-| Local completions are slow           | Try a smaller [context window](#context-window). Check loaded models with `ollama ps`.                                                   |
+| Symptom                              | What to check                                                                                                                                                                     |
+| ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| No suggestion appears                | Run `:checkhealth autopilot`, then `:messages`. Retry a failed download with `:AutopilotInstall`. Try a writable, ordinary buffer in Insert mode with the completion menu closed. |
+| Only one filetype fails              | Run `:set filetype?` and check `exclude`, `vim.b.autopilot_disable` and [blocked paths](#sensitive-files).                                                                        |
+| Wrong model or provider              | Check the exact [filetype key](#choose-a-model-by-filetype) and any [sensitive-file override](#matching-rules-and-exceptions).                                                    |
+| Ollama is unavailable or returns 404 | Run `ollama list`, start the service if needed, and verify the exact model tag.                                                                                                   |
+| Code repeats what you typed          | Check [automatic FIM detection](#automatic-mode-selection). Restart Neovim if you replaced a model under the same tag.                                                            |
+| A shortcut does nothing              | Inspect the binding with `:verbose imap <M-a>` or the key you configured.                                                                                                         |
+| Local completions are slow           | Try a smaller [context window](#context-window). Check loaded models with `ollama ps`.                                                                                            |
 
 ### Ollama connection and empty responses
 
@@ -652,7 +700,7 @@ Ollama can reuse a loaded model across sessions. If one editor requests Markdown
 
 GitHub Actions runs formatting, lint, Rust tests and both integration suites on branch pushes and pull requests. Run `nix develop -c bash scripts/lint.sh` for the same lint checks as CI and the commit hook.
 
-To release, bump the package version in `Cargo.toml`, run `nix develop -c cargo check` to refresh `Cargo.lock`, and merge both files into `main`. After checks pass, CI publishes the engine to crates.io, tags the tested commit as `v<version>`, and creates a GitHub release with generated notes. Pushes with an unchanged version skip publication.
+To release, bump the package version in `Cargo.toml`, run `nix develop -c cargo check` to refresh `Cargo.lock`, and merge both files into `main`. After checks pass, CI publishes the engine to crates.io, tags the tested commit as `v<version>`, and creates a GitHub release with generated notes. The Release binaries workflow builds all five platform binaries from that tag and attaches them with SHA-256 checksums. To retry missing assets, run **Release binaries** manually with the existing tag. Pushes with an unchanged version skip publication.
 
 For the first release, set the Actions secret `CARGO_REGISTRY_TOKEN` to a short-lived crates.io token with permission to publish new crates. In **Actions → CI and release → Run workflow**, select `main` and enable the release option. Then configure [Trusted Publishing](https://crates.io/docs/trusted-publishing/) for `vimlinuz/autopilot.nvim` and workflow `ci.yml` on crates.io, delete the secret and revoke the token.
 
@@ -676,6 +724,7 @@ nix develop -c python tests/providers.py
 nix develop -c python tests/editor.py
 nix develop -c nvim --clean --headless -c "luafile tests/completion.lua"
 nix develop -c nvim --clean --headless -l tests/runtime.lua
+nix develop -c nvim --clean --headless -l tests/install.lua
 nix fmt
 nix flake check
 ```

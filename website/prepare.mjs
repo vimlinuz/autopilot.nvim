@@ -40,7 +40,7 @@ for (const name of [
 }
 const types = {
   string: "provider model mode endpoint binary",
-  boolean: "stream",
+  boolean: "auto_install auto_update stream",
   integer: "n_completions context_window debounce_ms throttle_ms",
   number: "context_ratio",
   function: "api_key",

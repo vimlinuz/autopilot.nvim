@@ -1,6 +1,6 @@
 # Introduction
 
-Autopilot suggests code as you type in Neovim 0.10+. Run a model locally with Ollama or connect an API provider. You can choose a different model for each filetype.
+Autopilot suggests code as you type in Neovim 0.10+. Install a prebuilt engine with lazy.nvim and run a model locally with Ollama or connect an API provider. You can choose a different model for each filetype.
 
 [Install Autopilot →](./install.md) · [Browse configuration](./configuration.md)
 
