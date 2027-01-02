@@ -29,22 +29,22 @@ export default function Completion() {
           : pending;
     setCount(count + (part ?? pending).length);
   }
+  function handleShortcut(e: React.KeyboardEvent<HTMLButtonElement>) {
+    if (e.altKey && Object.hasOwn(actions, e.key)) {
+      e.preventDefault();
+      act(e.key);
+    }
+  }
   return (
     <section
       aria-label="Lua completion simulator"
-      tabIndex={0}
       className="not-prose my-6 overflow-hidden rounded-xl bg-[#202c35] text-slate-100"
-      onKeyDown={(e) => {
-        if (e.altKey && Object.hasOwn(actions, e.key)) {
-          e.preventDefault();
-          act(e.key);
-        }
-      }}
     >
       <header className="flex items-center justify-between pl-5">
         <span className="font-mono text-sm">double.lua</span>
         <button
           className={button}
+          onKeyDown={handleShortcut}
           onClick={() => {
             setDismissed(false);
             setCount(0);
@@ -80,7 +80,9 @@ export default function Completion() {
         {Object.entries(actions).map(([key, label]) => (
           <button
             className={button}
+            onKeyDown={handleShortcut}
             key={key}
+            aria-keyshortcuts={`Alt+${key}`}
             disabled={!pending}
             onClick={() => act(key)}
           >
