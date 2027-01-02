@@ -54,9 +54,8 @@ corrupt = false
 opts.auto_install = true
 installer.setup(opts)
 installer.setup(opts)
-assert(vim.wait(2000, function()
-	return not installer.busy
-end))
+vim.cmd("AutopilotInstall")
+assert(not installer.busy)
 assert(executable(path) == 1 and downloads == 2)
 vim.cmd("AutopilotInstall")
 assert(downloads == 2)

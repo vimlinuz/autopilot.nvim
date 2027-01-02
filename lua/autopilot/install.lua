@@ -133,8 +133,16 @@ end
 
 function M.command(action)
 	if M.busy then
-		vim.notify("Autopilot installation in progress")
-		return
+		assert(
+			vim.wait(105000, function()
+				return not M.busy
+			end),
+			"Autopilot installation timed out"
+		)
+		if action ~= "Uninstall" then
+			assert(path and fn.executable(path) == 1, "Autopilot installation failed. Check :messages")
+			return
+		end
 	end
 	if action == "Uninstall" then
 		if not external() then
