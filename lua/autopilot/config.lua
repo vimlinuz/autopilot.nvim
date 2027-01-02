@@ -39,7 +39,20 @@ local function validate_mode(provider, mode)
 	)
 end
 
+local categories = { imports = true, signatures = true, declarations = true, enclosing_scope = true }
+
 local function validate_route(route)
+	local strategy = route.context_strategy
+	assert(
+		strategy == nil or strategy == "window" or strategy == "hybrid" or strategy == "treesitter",
+		"context_strategy must be 'window', 'hybrid' or 'treesitter'"
+	)
+	if route.treesitter ~= nil then
+		assert(type(route.treesitter) == "table", "treesitter must be a table")
+		for key, value in pairs(route.treesitter) do
+			assert(categories[key] and type(value) == "boolean", "Invalid treesitter setting " .. tostring(key))
+		end
+	end
 	assert(route.stream == nil or type(route.stream) == "boolean", "stream must be a boolean")
 	local size, ratio = route.context_window, route.context_ratio
 	assert(
@@ -77,6 +90,8 @@ local function resolve_config(config, warn)
 			newline_ms = 75,
 			trigger_ms = 100,
 		},
+		context_strategy = "window",
+		treesitter = vim.deepcopy(categories),
 		context_window = 4096,
 		context_ratio = 0.75,
 		spinner = true,
@@ -210,6 +225,7 @@ local function resolve_config(config, warn)
 				message .. ": unknown provider"
 			)
 			validate_route(override)
+			override.treesitter = vim.tbl_extend("force", opts.treesitter, override.treesitter or {})
 			override.options = resolve(override.provider, override.options)
 			if override.provider == "custom" then
 				assert(

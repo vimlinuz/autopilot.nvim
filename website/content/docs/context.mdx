@@ -24,4 +24,47 @@ require("autopilot").setup({
 
 Each filetype inherits any omitted context settings. Set `context_window` to a positive integer and `context_ratio` to a number from 0 to 1. A ratio of `0.5` splits the budget evenly. Smaller windows can reduce prompt processing time. Larger windows may include more distant definitions or private text.
 
-The budget counts Unicode code points, including newlines. It excludes chat instructions and does not change the model's token limit. Autopilot keeps the text closest to the cursor, even on very long lines.
+The budget counts Unicode code points, including newlines. It excludes chat instructions and does not change the model's token limit. In window mode, Autopilot keeps the text closest to the cursor, even on very long lines.
+
+## Context strategies
+
+Set `context_strategy` globally or in a filetype's model table. All three strategies use `context_window` and `context_ratio` to split the character budget. They keep the same text immediately after the cursor.
+
+- **`window`** (default) keeps consecutive text around the cursor and skips parsing.
+- **`hybrid`** reserves about one third of the prefix for earlier definitions. With the default split and enough text on both sides, this leaves 2,048 characters immediately before the cursor, up to 1,024 for definitions, and 1,024 after the cursor.
+- **`treesitter`** favors the enclosing scope and earlier definitions. It initially reserves half the prefix for structural context and can use more when the current function is short. It can send a shorter prompt by skipping unrelated code.
+
+Try hybrid mode for code and keep a continuous window for prose.
+
+```lua
+require("autopilot").setup({
+  provider = "ollama",
+  model = "qwen2.5-coder:7b",
+  context_strategy = "hybrid",
+  treesitter = {
+    enclosing_scope = true,
+    imports = true,
+    declarations = true,
+    signatures = true,
+  },
+  models_by_filetype = {
+    lua = {
+      provider = "ollama",
+      model = "qwen2.5-coder:7b",
+      context_strategy = "treesitter",
+      treesitter = { signatures = false },
+    },
+    markdown = {
+      provider = "ollama",
+      model = "hence-mini",
+      context_strategy = "window",
+    },
+  },
+})
+```
+
+All four categories default to enabled. Filetype settings inherit omitted keys. Autopilot looks for enclosing function, method, class or module headers first, then imports, variable declarations and earlier signatures. It takes the first line of each matching node that fits and puts those lines in source order before the nearby code. Multiline signatures may be incomplete. Disabling a category only stops it from being selected separately. Its text can still appear near the cursor.
+
+Both structural modes use Neovim's Tree-sitter API with an installed parser for the buffer language. Support depends on the grammar's node names. Autopilot checks nearby siblings and the start of each enclosing block, without resolving symbols or opening other files. If parsing fails, the parser is missing or no additional lines fit, Autopilot uses the regular window.
+
+Structural selection can send lines from farther back in the current buffer to your provider. The character limit still applies.

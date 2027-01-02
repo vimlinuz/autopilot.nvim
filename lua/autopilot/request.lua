@@ -264,8 +264,14 @@ local function request(s)
 	if not route then
 		return
 	end
-	local before, after =
-		context(s.buf, s.pos, route.context_window or opts.context_window, route.context_ratio or opts.context_ratio)
+	local before, after = context(
+		s.buf,
+		s.pos,
+		route.context_window or opts.context_window,
+		route.context_ratio or opts.context_ratio,
+		route.context_strategy or opts.context_strategy,
+		route.treesitter or opts.treesitter
+	)
 	local provider = route.provider
 	local model = route.model
 	-- Exclude paths, URLs and arbitrary strings while allowing org/model tags.

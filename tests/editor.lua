@@ -12,6 +12,72 @@ check_context({ "abcdefghijk" }, { 1, 6 }, 4, 0.75, "def", "g")
 check_context({ "abcdefghijk" }, { 1, 1 }, 4, 0.75, "a", "bcd")
 check_context({ "abc", "def", "gh" }, { 2, 2 }, 6, 0.5, "\nde", "f\ng")
 check_context({ "你好😃世界" }, { 1, 10 }, 3, 0.67, "好😃", "世")
+do
+	local config = require("autopilot.config")
+	local opts = config.resolve({
+		context_strategy = "hybrid",
+		treesitter = { signatures = false },
+		models_by_filetype = {
+			lua = {
+				provider = "ollama",
+				model = "demo",
+				context_strategy = "treesitter",
+				treesitter = { declarations = false },
+			},
+		},
+	})
+	local route = opts.models_by_filetype.lua
+	assert(not route.treesitter.signatures and not route.treesitter.declarations and route.treesitter.imports)
+	local buf = api.nvim_create_buf(false, true)
+	local function select_context(ft, lines, strategy, settings)
+		vim.bo[buf].filetype = ft
+		api.nvim_buf_set_lines(buf, 0, -1, false, lines)
+		local pos = { #lines - 1, 9 }
+		local before, after = context(buf, pos, 100, 0.75, strategy, settings)
+		assert(after == lines[#lines - 1]:sub(10) .. "\n" .. lines[#lines])
+		assert(vim.fn.strchars(before .. after) <= 100)
+		assert(vim.endswith(before, "return x "))
+		return before
+	end
+	local lines = {
+		'local x = require("界")',
+		"-- " .. string.rep("z", 150),
+		"local function test()",
+		"return x + 1",
+		"end",
+	}
+	local window = select_context("unknown_language", lines, "window")
+	assert(select_context("unknown_language", lines, "hybrid", opts.treesitter) == window)
+	for _, strategy in ipairs({ "hybrid", "treesitter" }) do
+		local prefix = select_context("lua", lines, strategy, route.treesitter)
+		assert(vim.startswith(prefix, lines[1] .. "\n"), prefix)
+		assert(vim.endswith(prefix, lines[3] .. "\nreturn x "), prefix)
+		assert((prefix:find("zzz") ~= nil) == (strategy == "hybrid"))
+	end
+	route.treesitter.imports = false
+	assert(select_context("lua", lines, "treesitter", route.treesitter) == window)
+	api.nvim_buf_delete(buf, { force = true })
+	buf = api.nvim_create_buf(false, true)
+	local c = {
+		"#include <stdio.h>",
+		"int helper(int a) {",
+		"return a;",
+		"}",
+		"int x = 2;",
+		"int test(void) {",
+		"// " .. string.rep("z", 150),
+		"return x + 1;",
+		"}",
+	}
+	local prefix = select_context("c", c, "treesitter", {
+		imports = true,
+		declarations = true,
+		signatures = true,
+		enclosing_scope = true,
+	})
+	assert(prefix == table.concat({ c[1], c[2], c[5], c[6], "return x " }, "\n"), prefix)
+	api.nvim_buf_delete(buf, { force = true })
+end
 local long = string.rep("界", 20000)
 check_context({ long .. long }, { 1, #long }, 4, 0.5, "界界", "界界")
 check_context({ "abc" }, { 1, 3 }, 2, 0, "bc", "")
@@ -53,6 +119,8 @@ assert(not pcall(ap.setup, { accept_animation = { fps = 0 } }))
 assert(not pcall(ap.setup, { stream_animation = { fps = 0 } }))
 assert(not pcall(ap.setup, { stream_animation = { duration = -1 } }))
 assert(not pcall(ap.setup, { stream_animation = { enabled = 1 } }))
+assert(not pcall(ap.setup, { context_strategy = "invalid" }))
+assert(not pcall(ap.setup, { treesitter = { imports = 1 } }))
 assert(not pcall(ap.setup, { context_window = 0 }))
 assert(
 	not pcall(ap.setup, { models_by_filetype = { lua = { provider = "ollama", model = "demo", context_ratio = 1.1 } } })
