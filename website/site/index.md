@@ -1,0 +1,17 @@
+# Introduction
+
+Autopilot suggests code as you type in Neovim 0.10+. Run a model locally with Ollama or connect an API provider. You can choose a different model for each filetype.
+
+[Install Autopilot →](./install.md) · [Browse configuration](./configuration.md)
+
+## Try a completion
+
+In Neovim, pause in Insert mode to request a suggestion. Use [keymaps](./keymaps.md) to change the shortcuts or [cycle through alternatives](./multiple-suggestions.md) before accepting.
+
+## Choose a model
+
+Start with [a local coding model](./install.md#try-a-local-model). If you also write prose, [route Markdown to a writing model](./providers.md) while keeping your coding model for Lua. Use the [model picker](./runtime.md#open-the-picker) to try a different model in a single buffer.
+
+## Control what gets sent
+
+Entering Insert mode can send unsaved buffer text to the selected provider. Check [sensitive file rules](./privacy.md) before editing credentials. Adjust the [context window](./context.md) to limit how much text surrounds the cursor in each request.
