@@ -18,6 +18,7 @@ const groups = {
     configuration: "Configuration",
     generation: "Generation options",
     privacy: "Sensitive files & privacy",
+    api: "Lua API",
     events: "Events & statusline",
   },
   Resources: { troubleshooting: "Troubleshooting", development: "Development" },
