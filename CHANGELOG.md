@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.4.0](https://github.com/vimlinuz/autopilot.nvim/compare/v0.3.0...v0.4.0) (2027-01-02)
+
+
+### Features
+
+* **completion:** adapt debounce to typing speed and special edits ([fd68070](https://github.com/vimlinuz/autopilot.nvim/commit/fd680701efb58d1a0cb3d0bce911eabe0fa5e6d6))
+* **completion:** allow independent throttle intervals per provider ([8981e22](https://github.com/vimlinuz/autopilot.nvim/commit/8981e2260a5d4a738ddd4aeb576eb14ddee6375a))
+* **completion:** expose a manual inline trigger that skips debounce ([591d7f0](https://github.com/vimlinuz/autopilot.nvim/commit/591d7f06be6762cf3e62721bc8bcb0dd62e5a08c))
+* **context:** add optional Tree-sitter and hybrid selection ([e1562b9](https://github.com/vimlinuz/autopilot.nvim/commit/e1562b9f789ab3be346ab0a757812216a5e8b293))
+
 ## [0.3.0](https://github.com/vimlinuz/autopilot.nvim/compare/v0.2.0...v0.3.0) (2027-01-02)
 
 
