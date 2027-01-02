@@ -1,7 +1,7 @@
 local M = {}
 
 function M.new(opts)
-	local deadline = 0
+	local deadlines = {}
 	local previous, last_edit
 	local timing = {}
 
@@ -34,12 +34,21 @@ function M.new(opts)
 		return delay
 	end
 
-	function timing.deadline()
-		return deadline
+	local function bucket(provider)
+		if opts.provider_throttle_ms[provider] then
+			return provider, opts.provider_throttle_ms[provider]
+		end
+		return false, opts.throttle_ms
 	end
 
-	function timing.sent(now)
-		deadline = now + opts.throttle_ms
+	function timing.deadline(provider)
+		local key = bucket(provider)
+		return deadlines[key] or 0
+	end
+
+	function timing.sent(provider, now)
+		local key, interval = bucket(provider)
+		deadlines[key] = now + interval
 	end
 
 	return timing

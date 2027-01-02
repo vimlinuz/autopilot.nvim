@@ -69,6 +69,7 @@ local function resolve_config(config, warn)
 		stream_animation = { enabled = true, duration = 80, fps = 30 },
 		debounce_ms = 350,
 		throttle_ms = 1000,
+		provider_throttle_ms = {},
 		adaptive_debounce = {
 			enabled = false,
 			slow_threshold_ms = 200,
@@ -158,6 +159,11 @@ local function resolve_config(config, warn)
 	)
 	for _, name in ipairs({ "slow_threshold_ms", "slow_ms", "newline_ms", "trigger_ms" }) do
 		milliseconds("adaptive_debounce." .. name, adaptive[name])
+	end
+	assert(type(opts.provider_throttle_ms) == "table", "Expected provider_throttle_ms table")
+	for provider, interval in pairs(opts.provider_throttle_ms) do
+		assert(keys[provider] or provider == "ollama" or provider == "opencode-local", "Unknown throttle provider")
+		milliseconds("provider_throttle_ms." .. provider, interval)
 	end
 	local file_policy, sensitive = require("autopilot.privacy")(opts)
 	local options = require("autopilot.options")

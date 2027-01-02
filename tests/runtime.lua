@@ -312,12 +312,15 @@ do
 	for _, invalid in ipairs({
 		{ debounce_ms = -1 },
 		{ adaptive_debounce = { slow_ms = 0.5 } },
+		{ provider_throttle_ms = { ollama = -1 } },
+		{ provider_throttle_ms = { typo = 500 } },
 	}) do
 		assert(not pcall(resolve, invalid))
 	end
 	local opts = resolve({
 		model = "demo",
 		adaptive_debounce = { enabled = true, trigger_ms = 95 },
+		provider_throttle_ms = { ollama = 0, ["opencode-local"] = 250 },
 	})
 	local timing = require("autopilot.timing").new(opts)
 	local delay = timing.debounce
@@ -332,4 +335,11 @@ do
 	assert(delay(1, 6, 2, 1, "  ", 340) == 350)
 	timing.reset()
 	assert(delay(1, 7, 2, 2, " (", 350) == 350)
+	timing.sent("openai", 10)
+	timing.sent("ollama", 20)
+	timing.sent("opencode-local", 30)
+	assert(timing.deadline("ollama") == 20)
+	assert(timing.deadline("opencode-local") == 280)
+	assert(timing.deadline("groq") == 1010)
+	assert(timing.deadline("openai") == 1010)
 end

@@ -339,7 +339,7 @@ local function request(s)
 		warn("cannot contact engine")
 	else
 		vim.uv.update_time()
-		timing.sent(vim.uv.now())
+		timing.sent(provider, vim.uv.now())
 		if opts.spinner and render.can_render() then
 			render.animate(s, opts.spinner.generating, "AutopilotSpinner", was_waiting and 0 or 180)
 		end
@@ -372,7 +372,8 @@ local function queue(s, debounce)
 			publish(s, s.available)
 		end
 	end
-	local deadline = timing.deadline()
+	local route = next(opts.provider_throttle_ms) and runtime.resolve(s.buf, s.path, s.filetype)
+	local deadline = timing.deadline(route and route.provider)
 	local delay = math.max(debounce, deadline - vim.uv.now())
 	local waiting = opts.spinner and render.can_render() and delay > debounce
 	s.timer = vim.defer_fn(function()
