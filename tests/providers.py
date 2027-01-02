@@ -11,6 +11,8 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+import opencode
+
 requests = []
 started = threading.Event()
 
@@ -158,10 +160,10 @@ os.execv('{shutil.which("curl")}', ['curl',*args])
         "mistral": "api.mistral.ai/v1/chat/completions",
         "deepseek": "api.deepseek.com/chat/completions",
         "openrouter": "openrouter.ai/api/v1/chat/completions",
-        "custom": base.split("//")[1] + "/chat?synthetic",
-        "ollama": "127.0.0.1:11434/api/chat",
         "opencode": "opencode.ai/inference/openai/v1/chat/completions",
         "opencode-go": "opencode.ai/inference/go/openai/v1/chat/completions",
+        "custom": base.split("//")[1] + "/chat?synthetic",
+        "ollama": "127.0.0.1:11434/api/chat",
         "anthropic": "api.anthropic.com/v1/messages",
         "gemini": "generativelanguage.googleapis.com/v1beta/models/demo:generateContent",
     }.items():
@@ -234,10 +236,10 @@ os.execv('{shutil.which("curl")}', ['curl',*args])
         "mistral": "max_tokens",
         "deepseek": "max_tokens",
         "openrouter": "max_tokens",
-        "anthropic": "max_tokens",
-        "custom": "max_tokens",
         "opencode": "max_tokens",
         "opencode-go": "max_tokens",
+        "anthropic": "max_tokens",
+        "custom": "max_tokens",
         "gemini": "max_output_tokens",
     }.items():
         send(provider, options={limit: 42, "top_p": 0.9, "stop": ["END"]})
@@ -285,14 +287,14 @@ os.execv('{shutil.which("curl")}', ['curl',*args])
     }.items():
         send("ollama", model, mode="chat")
         assert expected in read()["error"]
-    send("groq", key="synthetic\ninvalid")
-    assert "key" in read()["error"]
     before_free = len(requests)
     for provider in ("opencode", "opencode-go"):
         for model in ("big-pickle", "demo-free"):
             send(provider, model)
             assert "OpenCode client" in read()["error"]
     assert len(requests) == before_free
+    send("groq", key="synthetic\ninvalid")
+    assert "key" in read()["error"]
     send("openai", "slow")
     print(json.dumps({"cancel": seq - 1}), file=proc.stdin, flush=True)
     assert read()["text"] == "hello"
@@ -340,10 +342,10 @@ os.execv('{shutil.which("curl")}', ['curl',*args])
         ("openrouter", "chat"),
         ("mistral", "fim"),
         ("deepseek", "fim"),
-        ("custom", "chat"),
-        ("anthropic", "chat"),
         ("opencode", "chat"),
         ("opencode-go", "chat"),
+        ("custom", "chat"),
+        ("anthropic", "chat"),
         ("gemini", "chat"),
     ):
         send(provider, "live", mode=mode, stream=True)
@@ -459,4 +461,6 @@ with (
     threading.Thread(target=http.serve_forever, daemon=True).start()
     run(folder, f"http://127.0.0.1:{http.server_port}")
     http.shutdown()
+
+opencode.run()
 print("provider tests passed")
