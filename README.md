@@ -23,9 +23,17 @@ Inline AI completions for Neovim 0.10+. Use local Ollama models or an API provid
 
 Install both the **Lua plugin** and the **Rust engine**. Add `vimlinuz/autopilot.nvim` through your plugin manager or clone the repository and add its directory to Neovim's runtime path.
 
-From the checkout, choose one way to install the engine.
+**With Cargo** (Rust 1.88+ and curl 8.4+)
 
-**With Nix**
+Once the first [crates.io release](https://crates.io/crates/autopilot-nvim) is available, install the engine from any directory.
+
+```sh
+cargo install --locked autopilot-nvim
+```
+
+To build directly from the plugin checkout, run `cargo install --locked --path .` there.
+
+**With Nix** (from the checkout)
 
 ```sh
 nix build
@@ -33,12 +41,6 @@ export PATH="$PWD/result/bin:$PATH"
 ```
 
 Launch Neovim from that shell. For a persistent installation, use `nix profile install .`. The Nix package includes curl on its search path.
-
-**With Cargo** (Rust 1.88+ and curl 8.4+)
-
-```sh
-cargo install --locked --path .
-```
 
 Check that Neovim can find the engine with `:echo exepath('autopilot-nvim')`. If the result is empty, set `binary` in your setup to the absolute path of the executable.
 
@@ -650,7 +652,11 @@ Ollama can reuse a loaded model across sessions. If one editor requests Markdown
 
 GitHub Actions runs formatting, lint, Rust tests and both integration suites on branch pushes and pull requests. Run `nix develop -c bash scripts/lint.sh` for the same lint checks as CI and the commit hook.
 
-To release, update the package version in `Cargo.toml` and refresh `Cargo.lock` with `nix develop -c cargo check`. Merge both changes into `main`. In **Actions → CI and release → Run workflow**, select `main` and enable the release option. After checks pass, the workflow tags the tested commit (for example, `v0.1.0`) and publishes a GitHub release with generated notes. Existing tags are never moved.
+To release, bump the package version in `Cargo.toml`, run `nix develop -c cargo check` to refresh `Cargo.lock`, and merge both files into `main`. After checks pass, CI publishes the engine to crates.io, tags the tested commit as `v<version>`, and creates a GitHub release with generated notes. Pushes with an unchanged version skip publication.
+
+For the first release, set the Actions secret `CARGO_REGISTRY_TOKEN` to a short-lived crates.io token with permission to publish new crates. In **Actions → CI and release → Run workflow**, select `main` and enable the release option. Then configure [Trusted Publishing](https://crates.io/docs/trusted-publishing/) for `vimlinuz/autopilot.nvim` and workflow `ci.yml` on crates.io, delete the secret and revoke the token.
+
+If GitHub release creation fails after upload, rerun the failed job on the original commit. CI checks the published crate’s commit before resuming.
 
 Run `git config --local core.hooksPath .githooks` once per clone to enable the pre-commit hook. It formats and restages changed files with treefmt (`nix fmt`), then runs Clippy, Luacheck, Ruff, Statix and Deadnix on the staged snapshot. If a file has both staged and unstaged edits, the hook stops before formatting.
 
