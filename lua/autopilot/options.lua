@@ -4,6 +4,7 @@ local limits = {
 	groq = "max_completion_tokens",
 	anthropic = "max_tokens",
 	mistral = "max_tokens",
+	deepseek = "max_tokens",
 	openrouter = "max_tokens",
 	custom = "max_tokens",
 	gemini = "max_output_tokens",

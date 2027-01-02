@@ -72,7 +72,7 @@ fn generation_options(provider: &str, input: &Value, body: &mut Value) -> Result
             ("anthropic", "stop") => "stop_sequences",
             ("ollama", "num_predict")
             | ("ollama" | "anthropic" | "openrouter", "top_k")
-            | ("anthropic" | "openrouter" | "mistral" | "custom", "max_tokens")
+            | ("anthropic" | "openrouter" | "mistral" | "deepseek" | "custom", "max_tokens")
             | ("openai" | "groq", "max_completion_tokens")
             | (_, "temperature" | "top_p" | "stop") => name,
             _ => return Err("Unsupported generation option"),
@@ -114,9 +114,9 @@ pub fn prepare(input: &Value, modes: &HashMap<String, bool>) -> Result<Request> 
     }
     match input.get("mode").and_then(Value::as_str).unwrap_or("auto") {
         "chat" | "auto" => (),
-        "fim" if matches!(provider, "custom" | "mistral") => (),
+        "fim" if matches!(provider, "custom" | "mistral" | "deepseek") => (),
         "fim" => {
-            return Err("FIM requires Ollama, Mistral or a compatible custom endpoint");
+            return Err("FIM requires Ollama, Mistral, DeepSeek or a compatible custom endpoint");
         }
         _ => return Err("Unknown completion mode"),
     };

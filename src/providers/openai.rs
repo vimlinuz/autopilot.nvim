@@ -12,6 +12,8 @@ pub(super) fn prepare(
     let url = match provider {
         "mistral" if fim => "https://api.mistral.ai/v1/fim/completions",
         "mistral" => "https://api.mistral.ai/v1/chat/completions",
+        "deepseek" if fim => "https://api.deepseek.com/beta/completions",
+        "deepseek" => "https://api.deepseek.com/chat/completions",
         "openai" => "https://api.openai.com/v1/chat/completions",
         "groq" => "https://api.groq.com/openai/v1/chat/completions",
         "openrouter" => "https://openrouter.ai/api/v1/chat/completions",
