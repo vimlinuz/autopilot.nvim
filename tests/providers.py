@@ -41,7 +41,7 @@ class Handler(BaseHTTPRequestHandler):
                         packet = {"response": chunk}
                     elif self.path.endswith("/messages"):
                         packet = {"delta": {"type": "text_delta", "text": chunk}}
-                    elif self.path.endswith("/v1/completions"):
+                    elif self.path.endswith(("/v1/completions", "/beta/completions")):
                         packet = {"choices": [{"text": chunk}]}
                     elif gemini:
                         parts = [{"thought": True, "text": "hidden"}, {"text": chunk}]
@@ -78,7 +78,7 @@ class Handler(BaseHTTPRequestHandler):
             result = {"message": message}
         elif self.path.endswith("/api/generate"):
             result = {"response": "" if model == "empty" else "&str"}
-        elif self.path.endswith("/v1/completions"):
+        elif self.path.endswith(("/v1/completions", "/beta/completions")):
             result = {"choices": [{"text": "" if model == "empty" else "&str"}]}
         elif self.path.endswith("/messages"):
             result = {"content": [part]}
@@ -155,6 +155,8 @@ os.execv('{shutil.which("curl")}', ['curl',*args])
     for provider, path in {
         "openai": "api.openai.com/v1/chat/completions",
         "groq": "api.groq.com/openai/v1/chat/completions",
+        "mistral": "api.mistral.ai/v1/chat/completions",
+        "deepseek": "api.deepseek.com/chat/completions",
         "openrouter": "openrouter.ai/api/v1/chat/completions",
         "custom": base.split("//")[1] + "/chat?synthetic",
         "ollama": "127.0.0.1:11434/api/chat",
@@ -227,6 +229,8 @@ os.execv('{shutil.which("curl")}', ['curl',*args])
     for provider, limit in {
         "openai": "max_completion_tokens",
         "groq": "max_completion_tokens",
+        "mistral": "max_tokens",
+        "deepseek": "max_tokens",
         "openrouter": "max_tokens",
         "anthropic": "max_tokens",
         "custom": "max_tokens",
@@ -282,7 +286,7 @@ os.execv('{shutil.which("curl")}', ['curl',*args])
     send("openai", "slow")
     print(json.dumps({"cancel": seq - 1}), file=proc.stdin, flush=True)
     assert read()["text"] == "hello"
-    assert len(requests) == 34
+    assert len(requests) == 40
     requests.clear()
     for model, expected in (
         ("coder", "&str"),
@@ -324,6 +328,8 @@ os.execv('{shutil.which("curl")}', ['curl',*args])
         ("openai", "chat"),
         ("groq", "chat"),
         ("openrouter", "chat"),
+        ("mistral", "fim"),
+        ("deepseek", "fim"),
         ("custom", "chat"),
         ("anthropic", "chat"),
         ("gemini", "chat"),
@@ -332,6 +338,29 @@ os.execv('{shutil.which("curl")}', ['curl',*args])
         assert read() == {"id": seq, "partial": True, "text": "hello"}
         assert read() == {"id": seq, "partial": True, "text": "hello world"}
         assert read() == {"id": seq, "text": "hello world"}
+    for provider, path, expected in (
+        ("mistral", "/api.mistral.ai/v1/fim/completions", "hello"),
+        ("deepseek", "/api.deepseek.com/beta/completions", "&str"),
+    ):
+        send(
+            provider,
+            mode="fim",
+            fim_hint="// rust\n",
+            prefix="fn f(",
+            suffix=")",
+            options={"max_tokens": 32},
+        )
+        assert read()["text"] == expected
+        url, headers, body = requests[-1]
+        assert url == path and headers["Authorization"] == "Bearer synthetic"
+        assert body == {
+            "model": "demo",
+            "prompt": "// rust\nfn f(",
+            "suffix": ")",
+            "temperature": 0,
+            "max_tokens": 32,
+            "stop": [")"],
+        }
     endpoint = base + "/v1/completions"
     send("custom", mode="fim", endpoint=endpoint, prefix="fn hello(name: ", suffix=")")
     assert read()["text"] == "&str"

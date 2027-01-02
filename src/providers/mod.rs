@@ -17,7 +17,8 @@ pub enum Response {
     OllamaChat,
     Fim,
     OpenAi,
-    CustomFim,
+    TextFim,
+    MistralFim,
     Anthropic,
     Gemini,
 }
@@ -32,8 +33,8 @@ impl Response {
             Self::Capabilities => "/capabilities",
             Self::OllamaChat => "/message/content",
             Self::Fim => "/response",
-            Self::CustomFim => "/choices/0/text",
-            Self::OpenAi => "/choices/0/message/content",
+            Self::TextFim => "/choices/0/text",
+            Self::OpenAi | Self::MistralFim => "/choices/0/message/content",
             Self::Anthropic => "/content/0/text",
             Self::Gemini => "/candidates/0/content/parts/0/text",
         }
@@ -46,7 +47,7 @@ impl Response {
             }
         };
         match self {
-            Self::OpenAi => openai::delta(event, append),
+            Self::OpenAi | Self::MistralFim => openai::delta(event, append),
             Self::Anthropic => anthropic::delta(event, append),
             Self::Gemini => gemini::delta(event, append),
             _ => {
@@ -71,7 +72,7 @@ fn generation_options(provider: &str, input: &Value, body: &mut Value) -> Result
             ("anthropic", "stop") => "stop_sequences",
             ("ollama", "num_predict")
             | ("ollama" | "anthropic" | "openrouter", "top_k")
-            | ("anthropic" | "openrouter" | "custom", "max_tokens")
+            | ("anthropic" | "openrouter" | "mistral" | "deepseek" | "custom", "max_tokens")
             | ("openai" | "groq", "max_completion_tokens")
             | (_, "temperature" | "top_p" | "stop") => name,
             _ => return Err("Unsupported generation option"),
@@ -113,8 +114,10 @@ pub fn prepare(input: &Value, modes: &HashMap<String, bool>) -> Result<Request> 
     }
     match input.get("mode").and_then(Value::as_str).unwrap_or("auto") {
         "chat" | "auto" => (),
-        "fim" if provider == "custom" => (),
-        "fim" => return Err("FIM requires Ollama or a compatible custom endpoint"),
+        "fim" if matches!(provider, "custom" | "mistral" | "deepseek") => (),
+        "fim" => {
+            return Err("FIM requires Ollama, Mistral, DeepSeek or a compatible custom endpoint");
+        }
         _ => return Err("Unknown completion mode"),
     };
     let key = input["key"].as_str().unwrap_or_default();
@@ -133,7 +136,7 @@ pub fn prepare(input: &Value, modes: &HashMap<String, bool>) -> Result<Request> 
         _ => openai::prepare(input, provider, model, key, &prompt)?,
     };
     generation_options(provider, input, &mut request.body)?;
-    if request.response == Response::CustomFim {
+    if input["mode"] == "fim" {
         add_fim_stop(input, &mut request.body)?;
     }
     if request.url.chars().any(char::is_control) || request.url.contains('@') {

@@ -2,6 +2,8 @@ local scopes = { "buffer", "filetype", "global" }
 local keys = {
 	openai = "OPENAI_API_KEY",
 	groq = "GROQ_API_KEY",
+	mistral = "MISTRAL_API_KEY",
+	deepseek = "DEEPSEEK_API_KEY",
 	openrouter = "OPENROUTER_API_KEY",
 	anthropic = "ANTHROPIC_API_KEY",
 	gemini = "GEMINI_API_KEY",
@@ -25,11 +27,13 @@ local function get_key(route)
 	end
 end
 
+local fim_providers = { ollama = true, mistral = true, deepseek = true, custom = true }
+
 local function validate_mode(provider, mode)
 	assert(mode == nil or mode == "chat" or mode == "fim" or mode == "auto", "Expected mode 'chat', 'fim' or 'auto'")
 	assert(
-		mode ~= "fim" or provider == "ollama" or provider == "custom",
-		"FIM requires Ollama or a compatible custom endpoint"
+		mode ~= "fim" or fim_providers[provider],
+		"FIM requires Ollama, Mistral, DeepSeek or a compatible custom endpoint"
 	)
 end
 
@@ -192,4 +196,11 @@ local function resolve_config(config, warn)
 	return opts, file_policy, sensitive
 end
 
-return { validate_mode = validate_mode, resolve = resolve_config, get_key = get_key, keys = keys, scopes = scopes }
+return {
+	fim_providers = fim_providers,
+	validate_mode = validate_mode,
+	resolve = resolve_config,
+	get_key = get_key,
+	keys = keys,
+	scopes = scopes,
+}

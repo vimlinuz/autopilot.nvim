@@ -71,7 +71,7 @@ return function(opts, runtime, sensitive, request_state)
 				or last and last.actual and last.actual .. " (auto)"
 				or "auto (unknown)"
 		end
-		local support = (provider == "ollama" or provider == "custom") and "Unknown" or "N/A"
+		local support = require("autopilot.config").fim_providers[provider] and "Unknown" or "N/A"
 		if last and type(last.support) == "boolean" then
 			support = last.support and "Yes" or "No"
 		end

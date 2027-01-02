@@ -8,7 +8,12 @@ pub(super) fn prepare(
     key: &str,
     prompt: &str,
 ) -> Result<Request> {
+    let fim = input["mode"] == "fim";
     let url = match provider {
+        "mistral" if fim => "https://api.mistral.ai/v1/fim/completions",
+        "mistral" => "https://api.mistral.ai/v1/chat/completions",
+        "deepseek" if fim => "https://api.deepseek.com/beta/completions",
+        "deepseek" => "https://api.deepseek.com/chat/completions",
         "openai" => "https://api.openai.com/v1/chat/completions",
         "groq" => "https://api.groq.com/openai/v1/chat/completions",
         "openrouter" => "https://openrouter.ai/api/v1/chat/completions",
@@ -23,13 +28,20 @@ pub(super) fn prepare(
             .ok_or("Set a custom HTTPS endpoint or HTTP loopback port")?,
         _ => return Err("Unknown provider"),
     };
-    let (body, response) = if input["mode"] == "fim" {
+    let (body, response) = if fim {
         let body = json!({
             "model": model, "prompt": prompt,
             "suffix": input["suffix"].as_str().unwrap_or_default(),
             "max_tokens": 64, "temperature": 0
         });
-        (body, Response::CustomFim)
+        (
+            body,
+            if provider == "mistral" {
+                Response::MistralFim
+            } else {
+                Response::TextFim
+            },
+        )
     } else {
         let body = json!({"model":model,"messages":[{"role":"user","content":prompt}]});
         (body, Response::OpenAi)

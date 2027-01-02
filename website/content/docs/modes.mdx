@@ -6,11 +6,11 @@ title: Completion modes
 
 All three settings show inline suggestions. Set `mode` in `setup()` or in a filetype override.
 
-| Mode                         | Providers                                                        | How it works                                                                                                                                                       |
-| ---------------------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `"chat"`                     | All                                                              | Autopilot marks the cursor in the surrounding text and asks the model to return only the insertion. This works well for prose and models that follow instructions. |
-| `"auto"` (default)           | All                                                              | Use FIM when local Ollama reports the `insert` capability. Otherwise use chat with the same provider and model.                                                    |
-| `"fim"` (fill-in-the-middle) | Ollama and [compatible custom endpoints](/providers/#custom-fim) | The model receives the text on each side of the cursor separately. Try this for code if chat suggestions repeat what you already typed.                            |
+| Mode                         | Providers                                                                           | How it works                                                                                                                                                       |
+| ---------------------------- | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `"chat"`                     | All                                                                                 | Autopilot marks the cursor in the surrounding text and asks the model to return only the insertion. This works well for prose and models that follow instructions. |
+| `"auto"` (default)           | All                                                                                 | Use FIM when local Ollama reports the `insert` capability. Otherwise use chat with the same provider and model.                                                    |
+| `"fim"` (fill-in-the-middle) | Ollama, Mistral, DeepSeek and [compatible custom endpoints](/providers/#custom-fim) | The model receives the text on each side of the cursor separately. Try this for code if chat suggestions repeat what you already typed.                            |
 
 In chat mode, Autopilot asks for a Markdown continuation in the surrounding style or includes the filetype in a code prompt. It strips a surrounding triple-backtick fence from code suggestions and preserves fences in Markdown.
 
@@ -94,7 +94,7 @@ require("autopilot").setup({
 
 String overrides inherit the top-level mode, so use a table for Markdown as shown above. Table overrides and sensitive-file model pins default to `auto`. To enable FIM only for Rust, set the top-level mode to `"chat"` and add `rust = { provider = "ollama", model = "qwen2.5-coder:7b", mode = "fim" }` under `models_by_filetype`.
 
-FIM sends the text before and after the cursor separately as `prompt` and `suffix` to local Ollama at `/api/generate`. It skips chat instructions. At the end of a buffer, Autopilot supplies a newline as the suffix to activate Qwen's FIM template. This newline is only part of the request.
+On Ollama, FIM sends the text before and after the cursor separately as `prompt` and `suffix` to local Ollama at `/api/generate`. It skips chat instructions. At the end of a buffer, Autopilot supplies a newline as the suffix to activate Qwen's FIM template. This newline is only part of the request.
 
 With `qwen2.5-coder:7b`, typing `fn hello(name: |)` with the cursor at `|` can yield just `&str`. When the next character is `)`, `]` or `}`, Autopilot asks Ollama to stop at that character. This can shorten suggestions containing nested delimiters. FIM defaults to 64 output tokens per response.
 
