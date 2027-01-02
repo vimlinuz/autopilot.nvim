@@ -8,6 +8,22 @@ local opts, job, current, timer, last_error
 local serial = 0
 local next_request_ms = 0
 local bindings = {}
+
+local function can_render()
+	return opts and opts.completion.inline and vim.fn.pumvisible() == 0
+end
+
+-- Resolve all consumers of one editor snapshot, including empty and failed
+-- requests. Keep the final suffix until the snapshot becomes stale.
+local function publish(s, text)
+	s.done, s.result = true, text
+	local listeners = s.listeners
+	s.listeners = nil
+	for callback in pairs(listeners or {}) do
+		callback(text)
+	end
+end
+
 local keys = {
 	openai = "OPENAI_API_KEY",
 	groq = "GROQ_API_KEY",
@@ -79,7 +95,9 @@ local function clear(replacing)
 			api.nvim_buf_clear_namespace(current.buf, ns, 0, -1)
 			api.nvim_buf_clear_namespace(current.buf, accept_ns, 0, -1)
 		end
+		local old = current
 		current = nil
+		publish(old)
 	end
 end
 
@@ -96,7 +114,6 @@ local function eligible()
 		and not vim.bo.readonly
 		and not vim.b.autopilot_disable
 		and not vim.tbl_contains(opts.exclude, vim.bo.filetype)
-		and vim.fn.pumvisible() == 0
 end
 
 local function valid(s)
@@ -112,7 +129,10 @@ local function valid(s)
 end
 
 local function show(s, text)
-	if s.text == text and s.shown_index == s.index then
+	if s.mark and s.text == text and s.shown_index == s.index then
+		return
+	end
+	if not can_render() then
 		return
 	end
 	s.text, s.shown_index = text, s.index
@@ -138,7 +158,7 @@ local function reveal(s, text)
 	local animation = opts.stream_animation
 	local visible = s.text or ""
 	s.available = text
-	if not s.pending or not animation.enabled or not vim.startswith(text, visible) then
+	if not can_render() or not s.pending or not animation.enabled or not vim.startswith(text, visible) then
 		stop_timer()
 		s.revealing = false
 		show(s, text)
@@ -195,6 +215,12 @@ local function animate(s, phase, highlight, delay, deadline, finish)
 				finish()
 				return
 			end
+		end
+		if not can_render() then
+			if deadline then
+				timer = vim.defer_fn(tick, interval)
+			end
+			return
 		end
 		s.spinner = api.nvim_buf_set_extmark(s.buf, ns, s.pos[1] - 1, s.pos[2], {
 			id = s.spinner,
@@ -255,6 +281,7 @@ local function receive(line)
 			stop_timer()
 			s.revealing = false
 			select_choice(s, #s.choices)
+			publish(s, s.available)
 		else
 			M.dismiss()
 		end
@@ -273,11 +300,17 @@ local function receive(line)
 			stop_timer()
 			s.revealing = false
 			select_choice(s, #s.choices)
+			publish(s, s.available)
 			return
 		end
 		table.insert(s.choices, { text = r.text, metadata = s.metadata })
 	end
-	reveal(s, r.text)
+	if opts.completion.inline then
+		reveal(s, r.text)
+	end
+	if not s.pending then
+		publish(s, r.text)
+	end
 end
 
 local function start()
@@ -464,7 +497,7 @@ local function request(s)
 	else
 		vim.uv.update_time()
 		next_request_ms = vim.uv.now() + opts.throttle_ms
-		if opts.spinner then
+		if opts.spinner and can_render() then
 			animate(s, opts.spinner.generating, "AutopilotSpinner", was_waiting and 0 or 180)
 		end
 	end
@@ -488,46 +521,96 @@ local function queue(s, debounce)
 	vim.uv.update_time()
 	local function generate()
 		request(s)
-		if current == s and not s.pending and s.index and s.index > 1 then
-			select_choice(s, #s.choices)
+		if current == s and not s.pending then
+			if s.index and s.index > 1 then
+				select_choice(s, #s.choices)
+			end
+			publish(s, s.available)
 		end
 	end
 	local deadline = next_request_ms
 	local delay = math.max(debounce, deadline - vim.uv.now())
-	local waiting = opts.spinner and delay > debounce
+	local waiting = opts.spinner and can_render() and delay > debounce
 	timer = vim.defer_fn(function()
 		if current ~= s then
 			return
 		end
 		timer = nil
-		if waiting then
-			if valid(s) and file_policy(s.path) then
-				animate(s, opts.spinner.waiting, "AutopilotWaiting", 0, deadline, generate)
-			end
+		if waiting and valid(s) and file_policy(s.path) then
+			animate(s, opts.spinner.waiting, "AutopilotWaiting", 0, deadline, generate)
 		else
 			generate()
 		end
 	end, waiting and debounce or delay)
 end
 
-local function schedule()
+local function ensure_request()
 	if valid(current) then
-		return
+		return current
 	end
 	M.dismiss()
 	if not eligible() then
 		return
 	end
 	local s = snapshot()
-	if opts.n_completions > 1 then
+	if opts.completion.inline and opts.n_completions > 1 then
 		s.choices, s.index = {}, 1
 	end
 	queue(s, opts.debounce_ms)
+	return s
+end
+
+function M._enabled(name)
+	return opts and opts.completion[name] and eligible() or false
+end
+
+function M._complete(name, buf, pos, callback)
+	if
+		not M._enabled(name)
+		or buf ~= api.nvim_get_current_buf()
+		or not vim.deep_equal(pos, api.nvim_win_get_cursor(0))
+	then
+		callback()
+		return
+	end
+	local s = ensure_request()
+	if s.done then
+		callback(s.result)
+		return
+	end
+	s.listeners = s.listeners or {}
+	s.listeners[callback] = true
+	return function()
+		if not s.listeners then
+			return
+		end
+		s.listeners[callback] = nil
+		if current == s and not next(s.listeners) and not opts.completion.inline then
+			M.dismiss()
+		end
+	end
+end
+
+local function schedule()
+	if current and not valid(current) then
+		M.dismiss()
+	end
+	if not opts or not opts.completion.inline then
+		return
+	end
+	if can_render() and eligible() then
+		local s = ensure_request()
+		if s.available and not s.mark then
+			show(s, s.available)
+		end
+	elseif current then
+		M.dismiss()
+	end
 end
 
 local function cycle(step)
 	local s = current
-	if not valid(s) or not s.choices or #s.choices == 0 then
+	if not can_render() or not valid(s) or not s.choices or #s.choices == 0 then
 		return
 	end
 	local choices, index = s.choices, s.index
@@ -542,6 +625,7 @@ local function cycle(step)
 		queue(next_state, 0)
 	else
 		select_choice(next_state, (index - 1 + step) % #choices + 1)
+		publish(next_state, next_state.available)
 	end
 end
 
@@ -607,7 +691,7 @@ end
 
 function M.accept(kind)
 	local s = current
-	if not valid(s) or not s.text then
+	if not can_render() or not valid(s) or not s.text then
 		return
 	end
 	local available = s.available or s.text
@@ -630,6 +714,7 @@ function M.accept(kind)
 	if rest ~= "" then
 		show(next_state, rest)
 	end
+	publish(next_state, rest ~= "" and rest or nil)
 end
 
 function M.stop()
@@ -680,6 +765,7 @@ function M.setup(config)
 		binary = "autopilot-nvim",
 		stream = true,
 		n_completions = 1,
+		completion = { inline = true },
 		chat = { context_order = "prefix_first", include_examples = false },
 		fim = { language_hint = false, indentation_hint = false },
 		accept_animation = { enabled = true, duration = 160, fps = 60 },
@@ -703,6 +789,11 @@ function M.setup(config)
 			prev = "<M-[>",
 		},
 	}, vim.deepcopy(config or {}))
+	local interfaces = opts.completion
+	assert(type(interfaces) == "table", "completion must be a table")
+	for _, name in ipairs({ "inline" }) do
+		assert(type(interfaces[name]) == "boolean", "completion." .. name .. " must be a boolean")
+	end
 	assert(
 		type(opts.n_completions) == "number" and opts.n_completions >= 1 and opts.n_completions % 1 == 0,
 		"n_completions must be a positive integer"
@@ -801,7 +892,10 @@ function M.setup(config)
 		if current.pending then
 			return "Generating"
 		end
-		return current.available and "Ready" or "Waiting"
+		if current.available or current.result then
+			return "Ready"
+		end
+		return current.done and "Idle" or "Waiting"
 	end)
 	local group = api.nvim_create_augroup("AutopilotInline", {})
 	local function on(events, fn)
@@ -815,8 +909,12 @@ function M.setup(config)
 	highlight()
 	on("ColorScheme", highlight)
 	on({ "FileType", "InsertEnter", "TextChangedI", "CursorMovedI", "CompleteDone", "BufFilePost" }, schedule)
-	on({ "InsertLeave", "BufLeave", "WinLeave", "CompleteChanged", "TextChangedP" }, M.dismiss)
+	on({ "InsertLeave", "BufLeave", "WinLeave" }, M.dismiss)
+	on({ "CompleteChanged", "TextChangedP" }, schedule)
 	on("VimLeavePre", M.stop)
+	if not interfaces.inline then
+		return
+	end
 	for action, lhs in pairs(opts.mappings) do
 		if lhs and vim.fn.maparg(lhs, "i") == "" then
 			local fn = ({ dismiss = M.dismiss, next = M.next, prev = M.prev })[action]
