@@ -61,7 +61,11 @@
               ];
             };
             cargoLock.lockFile = ./Cargo.lock;
-            nativeBuildInputs = [ pkgs.makeWrapper ];
+            nativeBuildInputs = [
+              pkgs.makeWrapper
+              pkgs.pkg-config
+            ];
+            buildInputs = [ pkgs.aws-lc ];
             postInstall = ''
               wrapProgram "$out/bin/autopilot-nvim" --prefix PATH : ${pkgs.curl}/bin
             '';
