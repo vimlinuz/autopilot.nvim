@@ -23,6 +23,55 @@ Add this plugin spec and run `:Lazy sync`.
 
 Run `:checkhealth autopilot` to see the selected engine and curl version. Then [start a local model](/install/#try-a-local-model) or [configure an API provider](/providers/#choose-a-provider). With lazy.nvim, edit `opts` instead of calling `setup()` a second time.
 
+## NixOS with mnw
+
+If you use Home Manager as a NixOS module, you can pin the Lua plugin and Rust engine to the same revision. Add these entries to the `inputs` block in `flake.nix`.
+
+```nix
+mnw.url = "github:Gerg-L/mnw";
+autopilot-nvim = {
+  url = "github:vimlinuz/autopilot.nvim";
+  inputs.nixpkgs.follows = "nixpkgs";
+};
+```
+
+Pass the flake inputs to Home Manager with `home-manager.extraSpecialArgs = { inherit inputs; };` in your NixOS configuration if you haven't already. Then add this Home Manager module. If you already use mnw, merge the entries into your existing lists and call `setup()` once in your Lua config.
+
+```nix
+{ inputs, ... }:
+{
+  imports = [ inputs.mnw.homeManagerModules.mnw ];
+
+  programs.mnw =
+    { pkgs, ... }:
+    let
+      engine = inputs.autopilot-nvim.packages.${pkgs.stdenv.hostPlatform.system}.default;
+      plugin = pkgs.vimUtils.buildVimPlugin {
+        pname = "autopilot.nvim";
+        version = "unstable";
+        src = inputs.autopilot-nvim;
+        doCheck = false;
+      };
+    in
+    {
+      enable = true;
+      extraBinPath = [ engine ];
+      plugins.start = [ plugin ];
+      initLua = ''
+        require("autopilot").setup({
+          binary = "autopilot-nvim",
+          provider = "ollama",
+          model = "qwen2.5-coder:1.5b",
+        })
+      '';
+    };
+}
+```
+
+Rebuild from your flake directory with `sudo nixos-rebuild switch --flake .#HOSTNAME`, replacing `HOSTNAME` with your NixOS configuration name. Open the mnw version of Neovim and run `:echo exepath('autopilot-nvim')`. Expect a path under `/nix/store/`. Run `:checkhealth autopilot`, then [start Ollama](#try-a-local-model) or [choose an API provider](/providers/#choose-a-provider).
+
+Nix manages both components. Skip `:AutopilotInstall`. To update them together, run `nix flake update autopilot-nvim` and rebuild.
+
 ## With another plugin manager
 
 Install `vimlinuz/autopilot.nvim` and call `require("autopilot").setup({ model = "qwen2.5-coder:1.5b" })`. The first setup downloads the engine in the background if needed. Wait for the installation message before requesting a completion.
@@ -84,7 +133,7 @@ ollama pull qwen2.5-coder:1.5b
 ollama list
 ```
 
-If you used the lazy.nvim example above, [verify your first completion](#verify-your-first-completion). For a manual checkout, add the following to `init.lua` and restart Neovim.
+If you used the lazy.nvim or mnw example above, [verify your first completion](#verify-your-first-completion). For a manual checkout, add the following to `init.lua` and restart Neovim.
 
 ```lua
 -- Omit this line if a plugin manager already loads the checkout.
