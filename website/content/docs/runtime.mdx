@@ -77,7 +77,7 @@ Autopilot also asks before leaving a custom endpoint for another API and before 
 
 The provider list comes from your default provider and `models_by_filetype`. When several routes use the same provider, Autopilot keeps the active settings if possible, then prefers the current filetype, the global default, and finally the first matching filetype alphabetically. This includes its key callback and generation settings.
 
-The picker queries configured providers using curl and the existing key callback or [environment key](/providers/#choose-a-provider). It sends no buffer contents. Ollama lists installed local models. OpenAI, Groq, Mistral, DeepSeek, OpenRouter, Anthropic and Gemini use their model catalogs. Some catalogs include models that cannot generate chat completions. For custom endpoints or failed discovery, use `:Autopilot model MODEL` to enter a model ID for the active provider.
+The picker runs `opencode --standalone models` for `opencode-local`. For HTTP catalogs it uses curl and the existing key callback or [environment key](/providers/#choose-a-provider). It sends no buffer contents. Ollama lists installed local models. OpenAI, Groq, Mistral, DeepSeek, OpenRouter, OpenCode, OpenCode Go, Anthropic and Gemini use their model catalogs. Some catalogs include models that cannot generate chat completions. For custom endpoints or failed discovery, use `:Autopilot model MODEL` to enter a model ID for the active provider.
 
 ## Compare open buffers
 

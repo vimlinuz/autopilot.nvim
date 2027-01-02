@@ -43,7 +43,7 @@ require("autopilot").setup({
 
 **Python buffers in this example send surrounding text to OpenAI**, including unsaved edits. Markdown uses the default Ollama provider with `hence-mini`. Rust uses the specified OpenAI-compatible server. Unlisted filetypes use the default provider and model. A failed request never falls back to another provider.
 
-String overrides inherit the default endpoint and key callback. Table overrides use the selected provider's [environment variable](/providers/#choose-a-provider) unless you supply an `api_key(provider)` callback in that table. They never inherit the top-level callback or endpoint. Each `custom` table requires its own `endpoint`. Ollama always skips key lookup.
+String overrides inherit the default endpoint and key callback. Table overrides use the selected provider's [environment variable](/providers/#choose-a-provider) unless you supply an `api_key(provider)` callback in that table. They never inherit the top-level callback or endpoint. Each `custom` table requires its own `endpoint`. Ollama and `opencode-local` skip key lookup.
 
 ## Choose a provider
 
@@ -67,6 +67,9 @@ Ollama uses the local server and needs no API key. For API providers, make the m
 | [mistral](https://docs.mistral.ai/api/endpoint/fim)                                      | MISTRAL_API_KEY          | codestral-latest for FIM          |
 | [deepseek](https://api-docs.deepseek.com/guides/fim_completion/)                         | DEEPSEEK_API_KEY         | deepseek-flash for FIM            |
 | [openrouter](https://openrouter.ai/docs/api/api-reference/chat/create-a-chat-completion) | OPENROUTER_API_KEY       | vendor/model                      |
+| [opencode](https://opencode.ai/docs/console/models/)                                     | OPENCODE_API_KEY         | OpenCode Console chat model ID    |
+| opencode-local                                                                           | Managed by OpenCode      | Full `provider/model` ID          |
+| [opencode-go](https://opencode.ai/docs/console/go/)                                      | OPENCODE_API_KEY         | OpenCode Go chat model ID         |
 | [anthropic](https://platform.claude.com/docs/en/api/messages/create)                     | ANTHROPIC_API_KEY        | Claude Messages model ID          |
 | [gemini](https://ai.google.dev/api/generate-content)                                     | GEMINI_API_KEY           | Bare generateContent model ID     |
 | custom                                                                                   | AUTOPILOT_API_KEY        | OpenAI-compatible server model ID |
@@ -92,6 +95,38 @@ require("autopilot").setup({
 ```
 
 Mistral uses `api.mistral.ai/v1/fim/completions`. DeepSeek uses its beta endpoint at `api.deepseek.com/beta/completions`. Both support streaming. The default `auto` mode uses chat. When switching models, check that the selected model supports FIM or switch back with `:Autopilot mode chat`.
+
+### OpenCode Console and Go
+
+Set `OPENCODE_API_KEY` to a Console API key. Choose `opencode` for pay-as-you-go requests or `opencode-go` for a Go subscription. Each uses its own model catalog and inference endpoint. Autopilot does not read CLI credentials or retry Go requests through the pay-as-you-go endpoint.
+
+Use a bare model ID from `:Autopilot models`. The picker excludes `big-pickle` and IDs ending in `-free` because [free-tier chat requires the OpenCode client](https://opencode.ai/docs/console/api/inference/).
+
+```lua
+require("autopilot").setup({
+  provider = "opencode-go", -- or "opencode" for pay-as-you-go
+  model = "deepseek-v4.1-flash",
+})
+```
+
+### OpenCode local and free models
+
+Install OpenCode v2 on your PATH. Run `opencode --standalone models` or use `:Autopilot models` to see available IDs, including free models. The picker also lists paid models. Check the selected model before enabling automatic completions.
+
+```lua
+require("autopilot").setup({
+  provider = "opencode-local",
+  model = "opencode/big-pickle",
+  debounce_ms = 600,
+  throttle_ms = 2000,
+})
+```
+
+For models that offer reasoning variants, append `#variant` to the model ID. For example, `:Autopilot model opencode/hy4-flash-free#none` selects HY4 Flash with reasoning disabled. This can shorten the wait for inline suggestions. Variants depend on the model. Big Pickle currently lists no variants.
+
+Autopilot starts a private OpenCode server on loopback on the first request and reuses it until the engine stops. Each completion uses a temporary chat session in an empty working directory. Autopilot rejects permission requests, interrupts cancelled sessions and requests session deletion after each completion.
+
+**Local refers to the OpenCode process.** The selected provider can still receive code remotely. OpenCode uses its own saved credentials, configuration and plugins. Free models have usage limits and availability can change. No Autopilot API key is required. Use chat or auto mode and omit `options`. Streaming is supported.
 
 ### Custom endpoint
 

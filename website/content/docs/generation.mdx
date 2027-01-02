@@ -105,7 +105,7 @@ This helps avoid repeating a closing bracket. A server that honors `stop` can al
 
 ## Provider support
 
-All routes accept `temperature`, `top_p` and `stop` in Lua. Autopilot translates these names to the provider's request format. Individual models and custom endpoints may impose stricter limits or reject sampling options.
+The `opencode-local` route leaves generation settings to OpenCode and does not accept `options`. Other routes accept `temperature`, `top_p` and `stop` in Lua. Autopilot translates these names to the provider's request format. Individual models and custom endpoints may impose stricter limits or reject sampling options.
 
 | Provider                          | Output limit            | `top_k` |
 | --------------------------------- | ----------------------- | ------- |
@@ -114,6 +114,7 @@ All routes accept `temperature`, `top_p` and `stop` in Lua. Autopilot translates
 | Mistral and DeepSeek              | `max_tokens`            | No      |
 | Anthropic and OpenRouter          | `max_tokens`            | Yes     |
 | Gemini                            | `max_output_tokens`     | Yes     |
+| OpenCode and OpenCode Go          | `max_tokens`            | No      |
 | Custom OpenAI-compatible endpoint | `max_tokens`            | No      |
 
 **Defaults** for Ollama, Mistral, DeepSeek and [custom FIM](/providers/#custom-fim) are temperature 0 and 64 output tokens. Use `num_predict` for Ollama and `max_tokens` for the other FIM providers. Anthropic uses 256 output tokens. Other settings follow the model or provider defaults. Options apply to both streaming and non-streaming requests.
