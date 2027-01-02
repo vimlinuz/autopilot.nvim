@@ -28,6 +28,7 @@ function M.setup(settings)
 	M.stop()
 	local opts, file_policy, sensitive = config.resolve(settings, request.warn)
 	runtime = require("autopilot.runtime")(opts, config.get_key, file_policy, sensitive, M.dismiss, request.status)
+	require("autopilot.install").setup(opts)
 	request.setup(opts, runtime, file_policy)
 	events.setup(opts, M, request)
 end

@@ -1,5 +1,8 @@
 -- luacheck: globals vim.bo vim.system vim.fn
 vim.opt.runtimepath:prepend(vim.fn.getcwd())
+rawset(vim.fn, "executable", function()
+	return 1
+end)
 local ap = require("autopilot")
 local function check(pattern)
 	local output = vim.fn.execute("Autopilot status")

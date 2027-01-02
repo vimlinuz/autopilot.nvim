@@ -1,4 +1,7 @@
 vim.opt.runtimepath:prepend(vim.fn.getcwd())
+rawset(vim.fn, "executable", function()
+	return 1
+end)
 local api = vim.api
 local ap = require("autopilot")
 local buf = api.nvim_get_current_buf()

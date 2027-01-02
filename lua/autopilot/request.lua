@@ -196,8 +196,13 @@ local function request(s)
 		finish_request(s, "Cancelled")
 		return
 	end
-	if not engine.start(opts.binary, receive, engine_stopped) then
-		warn("cannot launch engine, check binary")
+	local installer = require("autopilot.install")
+	if installer.busy and vim.fn.executable(installer.resolve()) == 0 then
+		finish_request(s, "Cancelled")
+		return
+	end
+	if not engine.start(installer.resolve(), receive, engine_stopped) then
+		warn("cannot launch engine, run :checkhealth autopilot")
 		finish_request(s, "Failed")
 		return
 	end

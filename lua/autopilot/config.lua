@@ -51,6 +51,8 @@ local function resolve_config(config, warn)
 	local opts = vim.tbl_deep_extend("force", {
 		provider = "ollama",
 		binary = "autopilot-nvim",
+		auto_install = true,
+		auto_update = true,
 		stream = true,
 		n_completions = 1,
 		completion = { inline = true, blink = false, cmp = false, lsp = false, lsp_inline = false },
@@ -77,6 +79,10 @@ local function resolve_config(config, warn)
 			prev = "<M-[>",
 		},
 	}, vim.deepcopy(config or {}))
+	assert(
+		type(opts.auto_install) == "boolean" and type(opts.auto_update) == "boolean",
+		"Expected boolean installation options"
+	)
 	local interfaces = opts.completion
 	assert(type(interfaces) == "table", "completion must be a table")
 	for _, name in ipairs({ "inline", "blink", "cmp", "lsp", "lsp_inline" }) do
