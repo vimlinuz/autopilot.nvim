@@ -3,6 +3,7 @@ import "./style.css";
 import { DocsLayout } from "fumadocs-ui/layouts/docs";
 import { source } from "./docs";
 import Providers from "./providers";
+import ThemeToggle from "./theme-toggle";
 
 export const metadata = {
   icons: { icon: "/autopilot.nvim/mark.svg" },
@@ -28,7 +29,9 @@ export default function Layout({ children }: { children: React.ReactNode }) {
         >
           <DocsLayout
             tree={source.pageTree}
+            themeSwitch={{ enabled: false }}
             nav={{
+              children: <ThemeToggle />,
               title: (
                 <span className="flex items-center gap-2 font-mono">
                   <Image
