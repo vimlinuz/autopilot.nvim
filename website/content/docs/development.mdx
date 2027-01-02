@@ -6,13 +6,25 @@ title: Development
 
 GitHub Actions runs formatting, lint, Rust tests and both integration suites on branch pushes and pull requests. Run `nix develop -c bash scripts/lint.sh` for the same lint checks as CI and the commit hook.
 
-Record user-facing changes under **Unreleased** in the [changelog](https://github.com/vimlinuz/autopilot.nvim/blob/main/CHANGELOG.md). When bumping the version, move those entries under a dated version heading, link the release and update the comparison link for **Unreleased**.
+## Releases
 
-To release, bump the package version in `Cargo.toml`, run `nix develop -c cargo check` to refresh `Cargo.lock`, and merge both files into `main`. After checks pass, CI publishes the engine to crates.io, tags the tested commit as `v<version>`, and creates a GitHub release with generated notes. The Release binaries workflow builds all five platform binaries from that tag and attaches them with SHA-256 checksums. To retry missing assets, run **Release binaries** manually with the existing tag. Pushes with an unchanged version skip publication.
+Use Conventional Commits on `main`, including squash commit titles. After a successful push, Release Please opens or updates a release PR. From 0.2.0, `fix:` proposes 0.2.1 and `feat:` or `feat!:` proposes 0.3.0. Before 1.0, breaking changes bump the minor version. Documentation-only commits do not trigger a release. To choose a specific version, include a separate `Release-As: 1.0.0` footer in a commit body.
+
+Review the generated changes to `Cargo.toml`, `Cargo.lock`, `.release-please-manifest.json` and `CHANGELOG.md`. Merge the PR when ready to publish. Lua and Nix read the package version from `Cargo.toml`. CI verifies that the manifest agrees with it.
+
+For release PRs to run CI, configure the Actions secret `RELEASE_PLEASE_TOKEN` with repository contents and pull requests read/write access. Alternatively, enable **Allow GitHub Actions to create and approve pull requests** for the default token. Bot-created PRs using that token may require manual workflow approval.
+
+After checks pass on `main`, CI publishes the engine to crates.io, tags the tested commit as `v<version>`, and creates a GitHub release with generated notes. The Release binaries workflow builds all five platform binaries from that tag and attaches them with SHA-256 checksums. To retry missing assets, run **Release binaries** manually with the existing tag. Pushes with an unchanged version skip publication.
 
 For the first release, set the Actions secret `CARGO_REGISTRY_TOKEN` to a short-lived crates.io token with permission to publish new crates. In **Actions → CI and release → Run workflow**, select `main` and enable the release option. Then configure [Trusted Publishing](https://crates.io/docs/trusted-publishing/) for `vimlinuz/autopilot.nvim` and workflow `ci.yml` on crates.io, delete the secret and revoke the token.
 
 If GitHub release creation fails after upload, rerun the failed job on the original commit. CI checks the published crate’s commit before resuming.
+
+## Engine protocol
+
+The plugin starts the engine with `--handshake` and waits up to two seconds for `autopilot 1` before sending any request. Different package versions can share this protocol. Increment the number in Rust and Lua together for incompatible wire changes and update `tests/protocol.lua`. Older engines without a greeting must be upgraded. Run `:checkhealth autopilot` to check the selected binary. A configured path or PATH installation takes precedence over managed downloads.
+
+## Local checks
 
 Run `git config --local core.hooksPath .githooks` once per clone to enable the pre-commit hook. It formats and restages changed files with treefmt (`nix fmt`), then runs Clippy, Luacheck, Ruff, Statix and Deadnix on the staged snapshot. If a file has both staged and unstaged edits, the hook stops before formatting.
 

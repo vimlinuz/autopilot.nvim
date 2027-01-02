@@ -23,6 +23,13 @@ jobs:
         with:
           persist-credentials: false
       - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+      - name: Check release manifest
+        run: |
+          python3 - <<'PY'
+          import json, pathlib, tomllib
+          version = tomllib.loads(pathlib.Path("Cargo.toml").read_text())["package"]["version"]
+          assert json.loads(pathlib.Path(".release-please-manifest.json").read_text())["."] == version
+          PY
       - name: Check flake and formatting
         run: nix flake check --no-update-lock-file -L
       - name: Lint Rust, Lua, Python and Nix
@@ -37,6 +44,7 @@ jobs:
         run: |
           nix build -L
           nix develop -c nvim --clean --headless -l tests/runtime.lua
+          nix develop -c nvim --clean --headless -l tests/protocol.lua
           nix develop -c nvim --clean --headless -l tests/install.lua
           nix develop -c python tests/editor.py
           nix develop -c nvim --clean --headless -c "luafile tests/completion.lua"
@@ -90,3 +98,27 @@ jobs:
     uses: ./.github/workflows/binaries.yml
     with:
       tag: ${{ needs.release.outputs.tag }}
+
+  release-pr:
+    needs: release
+    if: github.ref == 'refs/heads/main'
+    concurrency: release-please
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Clear the pending label after our publisher creates the release
+        if: needs.release.outputs.tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          prs=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" \
+            --jq '.[] | select(.merged_at and .base.ref == "main") | select(any(.labels[]; .name == "autorelease: pending")) | .number')
+          for pr in $prs; do
+            gh api --method DELETE "repos/$GITHUB_REPOSITORY/issues/$pr/labels/autorelease%3A%20pending"
+          done
+      - uses: googleapis/release-please-action@8b8fd2cc23b2e18957157a9d923d75aa0c6f6ad5 # v4
+        with:
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN || github.token }}
+          skip-github-release: true

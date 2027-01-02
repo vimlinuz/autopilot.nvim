@@ -6,6 +6,14 @@ function M.check()
 	local binary = install.resolve()
 	if vim.fn.executable(binary) == 1 then
 		health.ok("Engine: " .. vim.fn.exepath(binary))
+		if require("autopilot.engine").compatible(binary) then
+			health.ok("Engine protocol 1")
+		else
+			health.error(
+				"Engine protocol 1 required",
+				"Update your configured binary, PATH engine or managed installation."
+			)
+		end
 	else
 		health.error("Missing engine: " .. binary, "Run :AutopilotInstall or check your binary setting.")
 	end

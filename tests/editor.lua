@@ -400,7 +400,7 @@ end
 assert(not pcall(ap.setup, { throttle_ms = -1 }))
 assert(not pcall(ap.setup, { throttle_ms = 1.5 }))
 for _, name in ipairs({ "dots", "braille", "pulse", "orbit" }) do
-	ap.setup({ spinner = name })
+	ap.setup({ spinner = name, binary = config.binary })
 end
 assert(not pcall(ap.setup, { spinner = "unknown" }))
 local custom =

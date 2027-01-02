@@ -36,6 +36,9 @@ local stdout
 local requests = 0
 rawset(vim.fn, "jobstart", function(_, options)
 	stdout = options.on_stdout
+	later(1, function()
+		options.on_stdout(9999, { "autopilot 1", "" })
+	end)
 	return 9999
 end)
 rawset(vim.fn, "chanclose", function() end)

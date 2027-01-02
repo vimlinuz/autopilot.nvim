@@ -159,10 +159,10 @@ local function receive(line)
 	end
 end
 
-local function engine_stopped()
+local function engine_stopped(reason)
 	finish_request(current, "Failed")
 	M.dismiss()
-	warn("engine stopped")
+	warn(reason or "engine stopped")
 end
 
 local function request(s)
