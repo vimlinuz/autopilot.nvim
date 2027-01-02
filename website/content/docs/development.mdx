@@ -34,7 +34,7 @@ The flake pins nixpkgs and treefmt-nix. After fetching dependencies, the integra
 
 ```sh
 nix build
-nix develop -c cargo build --locked
+nix develop -c cargo build --locked --bins --example mock
 nix develop -c cargo clippy --all-targets --all-features -- -D warnings
 nix develop -c luacheck lua tests
 nix develop -c ruff check tests
@@ -49,4 +49,4 @@ nix fmt
 nix flake check
 ```
 
-The editor test demonstrates debouncing, exclusions, cancellation, multiline preview, cached suggestion cycling, the position indicator and staged acceptance against the Nix binary. The adapter tests route the Cargo binary's curl calls to a mock server. To restore project-local Codex skills from the tracked lock, run `nix develop -c skills install --frozen-lockfile`. Downloaded skill directories stay ignored.
+The editor test demonstrates debouncing, exclusions, cancellation, multiline preview, cached suggestion cycling, the position indicator and staged acceptance against the Nix binary. The adapter tests use a test binary that sends all provider requests to a loopback server and checks connection reuse. To restore project-local Codex skills from the tracked lock, run `nix develop -c skills install --frozen-lockfile`. Downloaded skill directories stay ignored.

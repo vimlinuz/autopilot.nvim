@@ -76,7 +76,7 @@ These options apply to every chat provider, including chat selected by `auto`. T
 
 #### Local chat benchmark
 
-With Ollama running and `qwen2.5-coder:7b` installed, run `cargo build` followed by `python3 tests/bench_chat.py`. Pass a local model tag as the first argument to compare another model. The script uses synthetic text and forces chat at temperature zero with a 64-token output limit.
+With Ollama running and `qwen2.5-coder:7b` installed, run `cargo build --example mock` followed by `python3 tests/bench_chat.py`. Pass a local model tag as the first argument to compare another model. The script uses synthetic text and forces chat at temperature zero with a 64-token output limit.
 
 One CPU run tested eight short gaps across Rust, Python, Lua, JavaScript and Markdown once per configuration. An exact match requires the raw reply to equal the expected insertion, including whitespace. This strict score can miss valid alternatives and counts fenced replies as misses before Autopilot strips code fences.
 
