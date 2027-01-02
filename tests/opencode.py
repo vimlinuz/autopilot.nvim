@@ -24,6 +24,8 @@ def serve():
     session = {}
 
     class Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
         def log_message(self, *args):
             pass
 
@@ -53,15 +55,19 @@ def serve():
                 result = {"data": {"id": "ses_demo"}}
             elif self.path.endswith("/prompt"):
                 assert 'synthetic "x"\n<cursor>end' in body["text"]
+                session["connection"] = self.client_address
                 prompt.set()
             elif self.path.endswith("/permission/req_1/reply"):
                 assert body["decision"] == "reject"
+                assert self.client_address == session["connection"]
                 rejected.set()
             else:
                 assert self.path.endswith("/interrupt")
+            payload = json.dumps(result).encode()
             self.send_response(200)
+            self.send_header("Content-Length", str(len(payload)))
             self.end_headers()
-            self.wfile.write(json.dumps(result).encode())
+            self.wfile.write(payload)
 
         def do_DELETE(self):
             self.record()
@@ -71,11 +77,14 @@ def serve():
         def do_GET(self):
             self.record()
             self.send_response(200)
+            self.send_header("Connection", "close")
             self.end_headers()
 
             def emit(kind, **data):
                 event = {"type": kind, "data": {"sessionID": "ses_demo", **data}}
-                self.wfile.write(f"data: {json.dumps(event)}\n\n".encode())
+                payload = f"data: {json.dumps(event)}\n\n".encode()
+                self.wfile.write(payload[:10])
+                self.wfile.write(payload[10:])
 
             emit("server.connected")
             assert prompt.wait(2)
@@ -100,7 +109,7 @@ def serve():
 def run():
     with tempfile.TemporaryDirectory() as folder:
         cli = Path(folder) / "opencode"
-        cli.write_text("#!/usr/bin/env python3\n" + Path(__file__).read_text())
+        cli.write_text(f"#!{sys.executable}\n" + Path(__file__).read_text())
         cli.chmod(0o700)
         calls = Path(folder) / "calls"
         proc = subprocess.Popen(
@@ -108,7 +117,7 @@ def run():
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             bufsize=0,
-            env={"PATH": folder + ":" + os.environ["PATH"]},
+            env={"PATH": folder},
         )
 
         def send(**data):

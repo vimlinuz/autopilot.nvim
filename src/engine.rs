@@ -120,7 +120,7 @@ pub fn run(configure: impl Fn(&mut Request)) {
         }
         local.cancel(None);
         if input["provider"] == "opencode-local" {
-            local.submit(id, input);
+            local.submit(id, input, runtime.handle(), &client);
             continue;
         }
         match prepare(&input, &modes).and_then(|r| Ok((client.clone()?, r))) {

@@ -14,4 +14,4 @@ include = ["/src/**", "/Cargo.lock", "/LICENSE", "/crate/README.md"]
 getrandom = "0.4.4"
 serde_json = "1"
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "http2"] }
-tokio = { version = "1", features = ["rt-multi-thread", "time"] }
+tokio = { version = "1", features = ["rt-multi-thread", "time", "macros", "sync"] }

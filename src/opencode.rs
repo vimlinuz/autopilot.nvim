@@ -1,18 +1,16 @@
 //! OpenCode v2 temporary prompt sessions. Only the owned server receives context.
 use crate::{Result, prompt::chat_prompt, request::unfence, stream::Stream};
+use reqwest::{Client, Method, Response};
 use serde_json::{Value, json};
 use std::{
-    io::{BufRead, BufReader, Write},
+    io::{BufRead, BufReader},
     path::PathBuf,
     process::{Child, Command, Stdio},
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-        mpsc,
-    },
+    sync::mpsc,
     thread,
     time::Duration,
 };
+use tokio::{runtime::Handle, sync::watch};
 
 const START: &str = "Cannot start OpenCode. Install OpenCode v2 on PATH";
 const FAILED: &str = "OpenCode session request failed";
@@ -21,36 +19,38 @@ const LOST: &str = "OpenCode event stream timed out or closed";
 struct Job {
     id: u64,
     input: Value,
-    cancelled: Arc<AtomicBool>,
+    cancelled: watch::Receiver<()>,
 }
 
 impl Job {
     fn current(&self) -> bool {
-        !self.cancelled.load(Ordering::Relaxed)
+        self.cancelled.has_changed().is_ok()
     }
 }
 
 #[derive(Default)]
 pub struct Worker {
-    active: Option<(u64, Arc<AtomicBool>)>,
+    active: Option<(u64, watch::Sender<()>)>,
     sender: Option<mpsc::Sender<Job>>,
     handle: Option<thread::JoinHandle<()>>,
 }
 
 impl Worker {
     pub fn cancel(&mut self, id: Option<u64>) {
-        if let Some((current, flag)) = &self.active
+        if let Some((current, _)) = &self.active
             && id.is_none_or(|id| id == *current)
         {
-            flag.store(true, Ordering::Relaxed);
+            // Dropping the sender wakes the active event stream.
             self.active = None;
         }
     }
 
-    pub fn submit(&mut self, id: u64, input: Value) {
-        let cancelled = Arc::new(AtomicBool::new(false));
-        self.active = Some((id, cancelled.clone()));
+    pub fn submit(&mut self, id: u64, input: Value, runtime: &Handle, client: &Result<Client>) {
+        let (cancel, cancelled) = watch::channel(());
+        self.active = Some((id, cancel));
         let sender = self.sender.get_or_insert_with(|| {
+            let runtime = runtime.clone();
+            let client = client.clone();
             let (tx, rx) = mpsc::channel::<Job>();
             self.handle = Some(thread::spawn(move || {
                 let mut server = None;
@@ -58,7 +58,7 @@ impl Worker {
                     if !job.current() {
                         continue;
                     }
-                    let result = complete(&mut server, &job);
+                    let result = runtime.block_on(complete(&mut server, &job, &client));
                     if job.current() {
                         let id = job.id;
                         let reply = match result {
@@ -95,6 +95,7 @@ impl Drop for Worker {
 }
 
 struct Server {
+    client: Client,
     child: Child,
     directory: PathBuf,
     url: String,
@@ -116,7 +117,7 @@ fn random() -> Result<String> {
 }
 
 impl Server {
-    fn start() -> Result<Self> {
+    fn start(client: Client) -> Result<Self> {
         let password = random()?;
         let directory = std::env::temp_dir().join(format!("autopilot-{}", random()?));
         std::fs::create_dir(&directory).map_err(|_| START)?;
@@ -133,6 +134,7 @@ impl Server {
                 START
             })?;
         let mut server = Self {
+            client,
             child,
             directory,
             url: String::new(),
@@ -161,56 +163,37 @@ impl Server {
         Ok(server)
     }
 
-    fn curl(&self, method: &str, path: &str, body: Option<Value>) -> Result<Child> {
-        let mut config = format!("user = \"opencode:{}\"\n", self.password);
+    async fn request(&self, method: Method, path: &str, body: Option<Value>) -> Result<Response> {
+        let mut request = self
+            .client
+            .request(method, format!("{}{path}", self.url))
+            .basic_auth("opencode", Some(&self.password))
+            .header("Content-Type", "application/json")
+            .timeout(Duration::from_secs(if path == "/event" { 30 } else { 5 }));
         if let Some(body) = body {
-            config.push_str(&format!("data-binary = {}\n", quote(&body.to_string())));
+            request = request.body(body.to_string());
         }
-        let mut child = Command::new("curl")
-            .args([
-                "-q",
-                "-gfsN",
-                "--noproxy",
-                "*",
-                "--max-time",
-                if path == "/event" { "30" } else { "5" },
-                "--max-filesize",
-                "1048576",
-                "-H",
-                "Content-Type: application/json",
-                "-X",
-                method,
-                "-K",
-                "-",
-            ])
-            .arg(format!("{}{path}", self.url))
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .map_err(|_| "Cannot start curl")?;
-        if child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(config.as_bytes())
-            .is_err()
+        let response = request.send().await.map_err(|_| FAILED)?;
+        if !response.status().is_success()
+            || response
+                .content_length()
+                .is_some_and(|n| n > crate::transport::MAX_BYTES as u64)
         {
-            stop(child);
             return Err(FAILED);
         }
-        Ok(child)
+        Ok(response)
     }
 
-    fn call(&self, method: &str, path: &str, body: Option<Value>) -> Result<Vec<u8>> {
-        let output = self
-            .curl(method, path, body)?
-            .wait_with_output()
-            .map_err(|_| FAILED)?;
-        if !output.status.success() {
-            return Err(FAILED);
+    async fn call(&self, method: Method, path: &str, body: Option<Value>) -> Result<Vec<u8>> {
+        let mut response = self.request(method, path, body).await?;
+        let mut data = Vec::new();
+        while let Some(chunk) = response.chunk().await.map_err(|_| FAILED)? {
+            if chunk.len() > crate::transport::MAX_BYTES - data.len() {
+                return Err(FAILED);
+            }
+            data.extend_from_slice(&chunk);
         }
-        Ok(output.stdout)
+        Ok(data)
     }
 }
 
@@ -225,7 +208,7 @@ fn valid_id(value: &Value) -> Result<&str> {
         .ok_or(FAILED)
 }
 
-fn complete(slot: &mut Option<Server>, job: &Job) -> Result<String> {
+async fn complete(slot: &mut Option<Server>, job: &Job, client: &Result<Client>) -> Result<String> {
     let input = &job.input;
     if !matches!(input["mode"].as_str(), None | Some("auto" | "chat")) {
         return Err("OpenCode local requires chat mode");
@@ -255,7 +238,7 @@ fn complete(slot: &mut Option<Server>, job: &Job) -> Result<String> {
         .as_mut()
         .is_none_or(|s| !matches!(s.child.try_wait(), Ok(None)))
     {
-        *slot = Some(Server::start()?);
+        *slot = Some(Server::start(client.clone()?)?);
     }
     let server = slot.as_ref().unwrap();
     if !job.current() {
@@ -263,130 +246,119 @@ fn complete(slot: &mut Option<Server>, job: &Job) -> Result<String> {
     }
     let body = json!({"title":"Autopilot completion","model":model_ref,
         "permissions":[{"action":"*","resource":"*","effect":"ask"}]});
-    let response = server.call("POST", "/session", Some(body))?;
+    let response = server.call(Method::POST, "/session", Some(body)).await?;
     let session: Value = serde_json::from_slice(&response).map_err(|_| FAILED)?;
     let id = valid_id(&session["data"]["id"])?;
     let path = format!("/session/{id}");
-    let result = generate(server, job, id, &path);
+    // Finish session creation before observing cancellation so we can delete it.
+    let mut cancelled = job.cancelled.clone();
+    let result = tokio::select! {
+        biased;
+        _ = cancelled.changed() => Err(FAILED),
+        result = generate(server, job, id, &path) => result,
+    };
     if result.is_err() {
-        let _ = server.call("POST", &format!("{path}/interrupt"), None);
+        let _ = server
+            .call(Method::POST, &format!("{path}/interrupt"), None)
+            .await;
     }
-    server.call("DELETE", &path, None)?;
+    server.call(Method::DELETE, &path, None).await?;
     result
 }
 
-fn generate(server: &Server, job: &Job, id: &str, path: &str) -> Result<String> {
-    let mut events = server.curl("GET", "/event", None)?;
-    let stdout = events.stdout.take().unwrap();
-    let (tx, rx) = mpsc::channel();
-    thread::spawn(move || {
-        for line in BufReader::new(stdout)
-            .lines()
-            .map_while(std::result::Result::ok)
-        {
-            if let Some(data) = line.strip_prefix("data:")
-                && let Ok(event) = serde_json::from_str::<Value>(data)
-                && tx.send(event).is_err()
-            {
-                break;
-            }
-        }
-    });
-    let result = listen(server, job, id, path, rx);
-    stop(events);
-    result
-}
-
-fn listen(
-    server: &Server,
-    job: &Job,
-    id: &str,
-    path: &str,
-    rx: mpsc::Receiver<Value>,
-) -> Result<String> {
+async fn generate(server: &Server, job: &Job, id: &str, path: &str) -> Result<String> {
+    let mut events = server.request(Method::GET, "/event", None).await?;
+    let mut remaining = crate::transport::MAX_BYTES;
+    let mut line = Vec::new();
     let input = &job.input;
     let ft = input["filetype"].as_str().unwrap_or_default();
     let mut stream = Stream::default();
     let mut parts = Vec::new();
     let mut sent = false;
-    while job.current() {
-        let event = match rx.recv_timeout(Duration::from_millis(30)) {
-            Ok(v) => v,
-            Err(mpsc::RecvTimeoutError::Timeout) => continue,
-            Err(_) => return Err(LOST),
-        };
-        let data = &event["data"];
-        let kind = event["type"].as_str().unwrap_or_default();
-        // The stream is volatile. Wait for connection before submitting any context.
-        if !sent && kind == "server.connected" {
-            let prompt = format!("Do not use tools.\n{}", chat_prompt(input, ft));
-            server.call(
-                "POST",
-                &format!("{path}/prompt"),
-                Some(json!({"text":prompt})),
-            )?;
-            sent = true;
-        }
-        if data["sessionID"] != id {
-            continue;
-        }
-        match kind {
-            "permission.asked" => {
-                let request = valid_id(&data["id"])?;
-                server.call(
-                    "POST",
-                    &format!("{path}/permission/{request}/reply"),
-                    Some(json!({"decision":"reject"})),
-                )?;
+    while let Some(chunk) = events.chunk().await.map_err(|_| LOST)? {
+        remaining = remaining.checked_sub(chunk.len()).ok_or(LOST)?;
+        for fragment in chunk.split_inclusive(|b| *b == b'\n') {
+            if !job.current() {
+                return Err(FAILED);
             }
-            "session.text.delta" if input["stream"] == true => {
-                stream.delta(
-                    data["delta"].as_str().ok_or(FAILED)?,
-                    ft == "markdown",
-                    |text| {
-                        if job.current() {
-                            println!("{}", json!({"id":job.id,"text":text,"partial":true}));
-                        }
-                    },
-                )?;
+            line.extend_from_slice(fragment);
+            if !line.ends_with(b"\n") {
+                continue;
             }
-            "session.text.ended" => parts.push(data["text"].as_str().ok_or(FAILED)?.to_owned()),
-            "session.execution.succeeded" => {
-                let text = parts.join("\n").replace("\r\n", "\n");
-                let text = if ft == "markdown" {
-                    &text
-                } else {
-                    unfence(&text)
-                };
-                if text.trim().is_empty() || text.len() > 16384 || text.contains('\0') {
-                    return Err("Missing or oversized completion");
+            let event = line
+                .strip_prefix(b"data:")
+                .and_then(|data| serde_json::from_slice::<Value>(data).ok());
+            line.clear();
+            let Some(event) = event else {
+                continue;
+            };
+            let data = &event["data"];
+            let kind = event["type"].as_str().unwrap_or_default();
+            // The stream is volatile. Wait for connection before submitting any context.
+            if !sent && kind == "server.connected" {
+                let prompt = format!("Do not use tools.\n{}", chat_prompt(input, ft));
+                server
+                    .call(
+                        Method::POST,
+                        &format!("{path}/prompt"),
+                        Some(json!({"text":prompt})),
+                    )
+                    .await?;
+                sent = true;
+            }
+            if data["sessionID"] != id {
+                continue;
+            }
+            match kind {
+                "permission.asked" => {
+                    let request = valid_id(&data["id"])?;
+                    server
+                        .call(
+                            Method::POST,
+                            &format!("{path}/permission/{request}/reply"),
+                            Some(json!({"decision":"reject"})),
+                        )
+                        .await?;
                 }
-                return Ok(text.to_owned());
-            }
-            "session.execution.failed" => {
-                return Err(match data["error"]["type"].as_str() {
-                    Some("provider.free-limit" | "provider.go-active") => {
-                        "OpenCode free usage limit reached"
+                "session.text.delta" if input["stream"] == true => {
+                    stream.delta(
+                        data["delta"].as_str().ok_or(FAILED)?,
+                        ft == "markdown",
+                        |text| {
+                            if job.current() {
+                                println!("{}", json!({"id":job.id,"text":text,"partial":true}));
+                            }
+                        },
+                    )?;
+                }
+                "session.text.ended" => parts.push(data["text"].as_str().ok_or(FAILED)?.to_owned()),
+                "session.execution.succeeded" => {
+                    let text = parts.join("\n").replace("\r\n", "\n");
+                    let text = if ft == "markdown" {
+                        &text
+                    } else {
+                        unfence(&text)
+                    };
+                    if text.trim().is_empty() || text.len() > 16384 || text.contains('\0') {
+                        return Err("Missing or oversized completion");
                     }
-                    Some("provider.rate-limit") => "OpenCode rate limit reached",
-                    Some("provider.auth") => "Check OpenCode authentication",
-                    Some("provider.no-route") => "OpenCode model unavailable",
-                    _ => FAILED,
-                });
+                    return Ok(text.to_owned());
+                }
+                "session.execution.failed" => {
+                    return Err(match data["error"]["type"].as_str() {
+                        Some("provider.free-limit" | "provider.go-active") => {
+                            "OpenCode free usage limit reached"
+                        }
+                        Some("provider.rate-limit") => "OpenCode rate limit reached",
+                        Some("provider.auth") => "Check OpenCode authentication",
+                        Some("provider.no-route") => "OpenCode model unavailable",
+                        _ => FAILED,
+                    });
+                }
+                "session.execution.interrupted" => return Err(FAILED),
+                _ => {}
             }
-            "session.execution.interrupted" => return Err(FAILED),
-            _ => {}
         }
     }
-    Err(FAILED)
-}
-
-// Curl config syntax requires quoting backslashes and double quotes.
-pub(crate) fn quote(value: &str) -> String {
-    format!("\"{}\"", value.replace('\\', "\\\\").replace('"', "\\\""))
-}
-
-fn stop(mut child: Child) {
-    let _ = child.kill();
-    let _ = child.wait();
+    Err(LOST)
 }

@@ -1,7 +1,7 @@
 use crate::{Result, providers::Response, request::Request, stream::Stream};
 use reqwest::{Client, redirect::Policy};
 
-const MAX_BYTES: usize = 1 << 20;
+pub(crate) const MAX_BYTES: usize = 1 << 20;
 
 pub fn client() -> Result<Client> {
     Client::builder()
