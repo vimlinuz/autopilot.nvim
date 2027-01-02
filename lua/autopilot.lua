@@ -606,7 +606,7 @@ local function schedule()
 			show(s, s.available)
 		end
 	elseif current then
-		if not (opts.completion.blink or opts.completion.cmp) then
+		if not (opts.completion.blink or opts.completion.cmp or opts.completion.lsp) then
 			M.dismiss()
 			return
 		end
@@ -781,7 +781,7 @@ function M.setup(config)
 		binary = "autopilot-nvim",
 		stream = true,
 		n_completions = 1,
-		completion = { inline = true, blink = false, cmp = false },
+		completion = { inline = true, blink = false, cmp = false, lsp = false, lsp_inline = false },
 		chat = { context_order = "prefix_first", include_examples = false },
 		fim = { language_hint = false, indentation_hint = false },
 		accept_animation = { enabled = true, duration = 160, fps = 60 },
@@ -807,8 +807,17 @@ function M.setup(config)
 	}, vim.deepcopy(config or {}))
 	local interfaces = opts.completion
 	assert(type(interfaces) == "table", "completion must be a table")
-	for _, name in ipairs({ "inline", "blink", "cmp" }) do
+	for _, name in ipairs({ "inline", "blink", "cmp", "lsp", "lsp_inline" }) do
 		assert(type(interfaces[name]) == "boolean", "completion." .. name .. " must be a boolean")
+	end
+	for name, version in pairs({ lsp = "0.11", lsp_inline = "0.12" }) do
+		if interfaces[name] and vim.fn.has("nvim-" .. version) == 0 then
+			interfaces[name] = false
+			warn(name .. " requires Neovim " .. version .. "+")
+		end
+	end
+	if interfaces.lsp_inline then
+		interfaces.inline = false
 	end
 	assert(
 		type(opts.n_completions) == "number" and opts.n_completions >= 1 and opts.n_completions % 1 == 0,
@@ -938,6 +947,9 @@ function M.setup(config)
 	end
 	if interfaces.cmp then
 		table.insert(cleanup, require("autopilot.completion.cmp")(group, visibility))
+	end
+	if interfaces.lsp or interfaces.lsp_inline then
+		table.insert(cleanup, require("autopilot.completion.lsp")(group, interfaces))
 	end
 	on("VimLeavePre", M.stop)
 	if not interfaces.inline then
