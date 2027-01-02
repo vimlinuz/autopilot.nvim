@@ -3,7 +3,10 @@
   "private": true,
   "scripts": {
     "dev": "node prepare.mjs && next dev",
-    "build": "node prepare.mjs && next build --webpack"
+    "build": "node prepare.mjs && next build --webpack",
+    "lint": "oxlint --deny-warnings . && stylelint \"app/**/*.css\" --max-warnings 0",
+    "typecheck": "next typegen && tsc --noEmit",
+    "check": "npm run lint && npm run typecheck"
   },
   "dependencies": {
     "@tailwindcss/postcss": "^4.3.5",
@@ -22,5 +25,10 @@
     "shiki": "^4.8.3",
     "tailwindcss": "^4.3.5",
     "typescript": "^7.1.2"
+  },
+  "devDependencies": {
+    "oxlint": "^1.100.0",
+    "stylelint": "^18.3.0",
+    "stylelint-config-standard": "^41.1.0"
   }
 }
