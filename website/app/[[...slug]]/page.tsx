@@ -6,6 +6,7 @@ import slugify from "rehype-slug";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { pages } from "../docs";
+import Completion from "../completion";
 
 export const dynamicParams = false;
 export function generateStaticParams() {
@@ -66,6 +67,12 @@ export default async function Page(props: Props) {
                 />
               );
             },
+            p: ({ children }) =>
+              children === "AUTOPILOT_DEMO" ? (
+                <Completion />
+              ) : (
+                <p>{children}</p>
+              ),
             table: ({ children }) => (
               <div className="overflow-x-auto">
                 <table
@@ -77,7 +84,7 @@ export default async function Page(props: Props) {
             ),
           }}
         >
-          {body}
+          {body.replace("<Completion />", "AUTOPILOT_DEMO")}
         </Markdown>
       </DocsBody>
     </DocsPage>

@@ -6,6 +6,10 @@ Autopilot suggests code as you type in Neovim 0.10+. Run a model locally with Ol
 
 ## Try a completion
 
+The dimmed text is a suggestion. Accept one word, then a line, or take the rest in one go. This simulation runs entirely in your browser.
+
+<Completion />
+
 In Neovim, pause in Insert mode to request a suggestion. Use [keymaps](./keymaps.md) to change the shortcuts or [cycle through alternatives](./multiple-suggestions.md) before accepting.
 
 ## Choose a model
