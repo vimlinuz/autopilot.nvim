@@ -64,10 +64,34 @@ Ollama uses the local server and needs no API key. For API providers, make the m
 | ---------------------------------------------------------------------------------------- | ------------------------ | --------------------------------- |
 | [openai](https://platform.openai.com/docs/api-reference/chat/create)                     | OPENAI_API_KEY           | Chat Completions model ID         |
 | [groq](https://console.groq.com/docs/api-reference)                                      | GROQ_API_KEY             | Groq chat model ID                |
+| [mistral](https://docs.mistral.ai/api/endpoint/fim)                                      | MISTRAL_API_KEY          | codestral-latest for FIM          |
+| [deepseek](https://api-docs.deepseek.com/guides/fim_completion/)                         | DEEPSEEK_API_KEY         | deepseek-flash for FIM            |
 | [openrouter](https://openrouter.ai/docs/api/api-reference/chat/create-a-chat-completion) | OPENROUTER_API_KEY       | vendor/model                      |
 | [anthropic](https://platform.claude.com/docs/en/api/messages/create)                     | ANTHROPIC_API_KEY        | Claude Messages model ID          |
 | [gemini](https://ai.google.dev/api/generate-content)                                     | GEMINI_API_KEY           | Bare generateContent model ID     |
 | custom                                                                                   | AUTOPILOT_API_KEY        | OpenAI-compatible server model ID |
+
+### Native FIM with Mistral and DeepSeek
+
+Set `MISTRAL_API_KEY` or `DEEPSEEK_API_KEY` in the shell that starts Neovim. Choose one setup below. Both send the text before and after the cursor separately as `prompt` and `suffix`.
+
+```lua
+require("autopilot").setup({
+  provider = "mistral",
+  model = "codestral-latest",
+  mode = "fim",
+})
+```
+
+```lua
+require("autopilot").setup({
+  provider = "deepseek",
+  model = "deepseek-flash",
+  mode = "fim",
+})
+```
+
+Mistral uses `api.mistral.ai/v1/fim/completions`. DeepSeek uses its beta endpoint at `api.deepseek.com/beta/completions`. Both support streaming. The default `auto` mode uses chat. When switching models, check that the selected model supports FIM or switch back with `:Autopilot mode chat`.
 
 ### Custom endpoint
 
