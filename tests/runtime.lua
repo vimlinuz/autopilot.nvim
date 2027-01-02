@@ -244,3 +244,13 @@ vim.cmd("Autopilot mode fim")
 check("Mode%s+fim")
 ap.stop()
 assert(vim.fn.exists(":Autopilot") == 0)
+
+for _, provider in ipairs({ "mistral" }) do
+	ap.setup({ provider = provider, model = "demo", mode = "fim", options = { max_tokens = 32 } })
+	check("Provider%s+" .. provider)
+	check("FIM support%s+Unknown")
+	vim.cmd("Autopilot mode chat")
+	vim.cmd("Autopilot mode fim")
+	check("Mode%s+fim")
+	ap.stop()
+end

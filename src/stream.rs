@@ -40,12 +40,13 @@ impl Stream {
         if !v["error"].is_null() || v["type"] == "error" {
             return Err("Provider stream failed");
         }
-        if request.response == Response::CustomFim
-            && v.pointer(request.response.pointer())
-                .is_some_and(Value::is_string)
-        {
-            self.received_text = true;
-        }
+        self.received_text |= match request.response {
+            Response::TextFim => v
+                .pointer(request.response.pointer())
+                .is_some_and(Value::is_string),
+            Response::MistralFim => v["choices"][0]["delta"]["content"].is_string(),
+            _ => false,
+        };
         let old = self.text.len();
         request.response.append(&v, &mut self.text);
         if self.text.len() > 16384 || self.text.contains('\0') {
