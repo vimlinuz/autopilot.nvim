@@ -12,6 +12,7 @@ local opts, current, last_error
 local serial = 0
 local next_request_ms = 0
 local engine = require("autopilot.engine")
+local local_enabled
 
 -- Resolve all consumers of one editor snapshot, including empty and failed
 -- requests. Keep the final suffix until the snapshot becomes stale.
@@ -178,10 +179,13 @@ local function request(s)
 	-- Exclude paths, URLs and arbitrary strings while allowing org/model tags.
 	local label = type(model) == "string"
 		and (model:match("^[%w_][%w_.:-]*$") or model:match("^[%w_][%w_.-]*/[%w_][%w_.:-]*$"))
+	if provider == "opencode-local" and type(model) == "string" then
+		label = label or model:match("^[%w_][%w_.-]*/[%w_][%w_.:-]*#[%w_.-]+$")
+	end
 	s.metadata = {
 		request_id = s.id,
 		bufnr = s.buf,
-		provider = (provider == "ollama" or keys[provider]) and provider or nil,
+		provider = (provider == "ollama" or provider == "opencode-local" or keys[provider]) and provider or nil,
 		model = label,
 	}
 	s.pending = true
@@ -201,7 +205,7 @@ local function request(s)
 		finish_request(s, "Cancelled")
 		return
 	end
-	if not engine.start(installer.resolve(), receive, engine_stopped) then
+	if not engine.start(installer.resolve(), receive, engine_stopped, local_enabled) then
 		warn("cannot launch engine, run :checkhealth autopilot")
 		finish_request(s, "Failed")
 		return
@@ -439,6 +443,12 @@ end
 
 function M.setup(options, state, policy)
 	opts, runtime, file_policy = options, state, policy
+	local_enabled = opts.provider == "opencode-local"
+	for _, route in pairs(opts.models_by_filetype) do
+		if type(route) == "table" and route.provider == "opencode-local" then
+			local_enabled = true
+		end
+	end
 	render = new_render(opts, function(s)
 		return current == s
 	end, valid, M.dismiss)

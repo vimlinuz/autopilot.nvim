@@ -14,7 +14,7 @@ local keys = {
 
 local function get_key(route)
 	local provider = route.provider
-	if provider == "ollama" then
+	if provider == "ollama" or provider == "opencode-local" then
 		return
 	end
 	if route.api_key then
@@ -179,7 +179,10 @@ local function resolve_config(config, warn)
 				type(override) == "table" and type(override.model) == "string" and override.model:find("%S"),
 				message
 			)
-			assert(override.provider == "ollama" or keys[override.provider], message .. ": unknown provider")
+			assert(
+				override.provider == "ollama" or override.provider == "opencode-local" or keys[override.provider],
+				message .. ": unknown provider"
+			)
 			validate_route(override)
 			override.options = resolve(override.provider, override.options)
 			if override.provider == "custom" then

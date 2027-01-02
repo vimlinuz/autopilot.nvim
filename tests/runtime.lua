@@ -88,11 +88,11 @@ vim.system = function(args, options, done)
 	requests = requests + 1
 	done({ code = 0, stdout = '{"data":[{"id":"second"},{"id":"first"}]}' })
 end
-local function wait_models()
+local function wait_models(pattern)
 	assert(vim.wait(500, function()
 		return vim.api.nvim_get_current_buf() ~= source
 	end))
-	assert(vim.api.nvim_get_current_line():match("first$"))
+	assert(vim.api.nvim_get_current_line():match(pattern or "first$"))
 end
 local remote = vim.system
 vim.system = function(args, options, done)
@@ -244,6 +244,58 @@ vim.cmd("Autopilot mode fim")
 check("Mode%s+fim")
 ap.stop()
 assert(vim.fn.exists(":Autopilot") == 0)
+
+vim.fn.setenv("OPENCODE_API_KEY", "test-secret")
+for provider, path in pairs({ opencode = "v1/models", ["opencode-go"] = "go/v1/models" }) do
+	ap.setup({ provider = provider, model = "demo", options = { max_tokens = 42 } })
+	check("Provider%s+" .. vim.pesc(provider))
+	reject("Autopilot mode fim")
+	vim.system = function(args, options, done)
+		assert(args[#args] == "https://opencode.ai/inference/" .. path)
+		assert(options.stdin == "Authorization: Bearer test-secret\n")
+		done({
+			code = 0,
+			stdout = vim.json.encode({
+				data = {
+					{ id = "first", type = "chat" },
+					{ id = "image", type = "image" },
+					{ id = "big-pickle" },
+					{ id = "demo-free" },
+				},
+			}),
+		})
+	end
+	vim.cmd("Autopilot models")
+	wait_models()
+	assert(vim.api.nvim_buf_line_count(0) == 1)
+	choose(1)
+	check("Model%s+first")
+	vim.system = system
+	ap.stop()
+end
+
+local local_route = {
+	provider = "opencode-local",
+	model = "opencode/big-pickle",
+	api_key = function()
+		error("local routes should skip key lookup")
+	end,
+}
+assert(select(2, require("autopilot.config").get_key(local_route)) == nil)
+ap.setup(vim.tbl_extend("force", local_route, { models_by_filetype = { lua = local_route } }))
+check("Provider%s+opencode%-local")
+reject("Autopilot mode fim")
+vim.system = function(args, _, done)
+	assert(vim.deep_equal(args, { "opencode", "--standalone", "models" }))
+	done({ code = 0, stdout = "opencode/demo-free\nopencode/big-pickle\nnoise\n" })
+end
+vim.cmd("Autopilot models")
+wait_models("opencode/big%-pickle$")
+assert(vim.api.nvim_buf_line_count(0) == 2)
+choose(2)
+check("Model%s+opencode/demo%-free")
+vim.system = system
+ap.stop()
 
 for _, provider in ipairs({ "mistral", "deepseek" }) do
 	ap.setup({ provider = provider, model = "demo", mode = "fim", options = { max_tokens = 32 } })

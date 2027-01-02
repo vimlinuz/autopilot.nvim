@@ -1,14 +1,37 @@
 local M = {}
 local job
 
-function M.start(binary, receive, on_exit)
+function M.environment(local_enabled)
+	local env = { PATH = vim.env.PATH, SSL_CERT_FILE = vim.env.SSL_CERT_FILE }
+	if not local_enabled then
+		return env
+	end
+	for _, name in ipairs({
+		"HOME",
+		"USERPROFILE",
+		"APPDATA",
+		"LOCALAPPDATA",
+		"XDG_CONFIG_HOME",
+		"XDG_DATA_HOME",
+		"XDG_STATE_HOME",
+		"XDG_CACHE_HOME",
+		"TMPDIR",
+		"TEMP",
+		"SystemRoot",
+	}) do
+		env[name] = vim.env[name]
+	end
+	return env
+end
+
+function M.start(binary, receive, on_exit, local_enabled)
 	if job then
 		return true
 	end
 	local partial = ""
 	local ok, id = pcall(vim.fn.jobstart, { binary }, {
 		clear_env = true,
-		env = { PATH = vim.env.PATH, SSL_CERT_FILE = vim.env.SSL_CERT_FILE },
+		env = M.environment(local_enabled),
 		on_stdout = function(channel, data)
 			if channel ~= job then
 				return

@@ -49,6 +49,38 @@ return function(route, get_key, done, unchanged)
 	local function fail(reason)
 		done({}, provider .. " " .. reason)
 	end
+	if provider == "opencode-local" then
+		local ok = pcall(
+			vim.system,
+			{ "opencode", "--standalone", "models" },
+			{
+				timeout = 10000,
+				clear_env = true,
+				env = require("autopilot.engine").environment(true),
+				cwd = vim.fn.stdpath("data"),
+			},
+			vim.schedule_wrap(function(result)
+				if not unchanged() then
+					return
+				end
+				local list = {}
+				for line in (result.stdout or ""):gmatch("[^\r\n]+") do
+					if line:match("^[%w_.-]+/[^%c%s]+$") then
+						table.insert(list, line)
+					end
+				end
+				if result.code ~= 0 or #list == 0 then
+					return fail("model lookup failed")
+				end
+				table.sort(list)
+				done(list)
+			end)
+		)
+		if not ok then
+			fail("could not start opencode")
+		end
+		return
+	end
 	local args = { "curl", "-q", "--noproxy", "*", "-gfsS", "--max-time", "10" }
 	local opts = { clear_env = true, env = { PATH = vim.env.PATH, SSL_CERT_FILE = vim.env.SSL_CERT_FILE } }
 	if provider ~= "ollama" then

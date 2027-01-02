@@ -18,6 +18,7 @@ return function(provider, options, defaults)
 		return defaults
 	end
 	assert(type(options) == "table", "Expected a table of generation options")
+	assert(provider ~= "opencode-local" or not next(options), "OpenCode local manages generation options")
 	local result = vim.tbl_extend("force", defaults or {}, options)
 	for key, value in pairs(result) do
 		local message = "Invalid options." .. tostring(key) .. " for " .. provider
