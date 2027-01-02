@@ -7,9 +7,9 @@ npm ci
 npm run dev
 ```
 
-Edit the repository README and `docs/*.md` for the guides. Restart the dev command after editing those sources. The preparation script splits the README by heading, rewrites links, adds option types and copies recordings. Keep the heading map and option types in `prepare.mjs` in sync with new topics and Lua settings.
+Edit the guides in `docs/*.md`. Each filename matches its route in `website/app/docs.ts`. Register new pages there to include them in navigation and search. Link between guides with relative Markdown links such as `[Keymaps](keymaps.md)`. The preparation script copies recordings from `docs/demos/` when the site starts or builds.
 
-Edit the introduction and API reference in `site/index.md` and `site/api.md`. Other Markdown files in that directory are generated.
+Edit the introduction and API reference in `site/index.md` and `site/api.md`.
 
 Open `http://localhost:3000/autopilot.nvim/` in development. Run `npm run build` to generate the static site in `out/`. Serve this directory under `/autopilot.nvim/` when testing the export. The Next.js App Router renders Markdown at build time with Fumadocs and Tailwind CSS. Search runs in the browser.
 

@@ -29,7 +29,10 @@ export const pages = Object.entries(groups).flatMap(([group, items]) =>
     id,
     name,
     url: id === "index" ? "/" : "/" + id + "/",
-    body: readFileSync("site/" + id + ".md", "utf8"),
+    body: readFileSync(
+      (id === "index" || id === "api" ? "site/" : "../docs/") + id + ".md",
+      "utf8",
+    ),
   })),
 );
 export const tree: Root = {

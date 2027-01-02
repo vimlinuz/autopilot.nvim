@@ -1,6 +1,6 @@
 # Runtime commands
 
-[Back to the README](../README.md) · [Filetype settings](../README.md#choose-a-model-by-filetype) · [Sensitive files](../README.md#sensitive-files)
+[Filetype settings](providers.md#choose-a-model-by-filetype) · [Sensitive files](privacy.md#sensitive-files)
 
 Run `:Autopilot status` in the buffer you want to diagnose. It shows the filetype, effective provider, model, mode, sensitive-file policy, request state and last latency. Checking status sends no requests.
 
@@ -57,7 +57,7 @@ Enter Insert mode to try a completion. These direct commands always create a buf
 | Command                                                        | Effect                                                                          |
 | -------------------------------------------------------------- | ------------------------------------------------------------------------------- |
 | `:Autopilot model MODEL`                                       | Keep the current provider and change its model.                                 |
-| `:Autopilot mode auto\|chat\|fim`                              | Force FIM on Ollama or a [compatible custom endpoint](../README.md#custom-fim). |
+| `:Autopilot mode auto\|chat\|fim`                              | Force FIM on Ollama or a [compatible custom endpoint](providers.md#custom-fim). |
 | `:Autopilot reset buffer`                                      | Remove the buffer override and use the next applicable route.                   |
 | `:Autopilot enable`, `:Autopilot disable`, `:Autopilot toggle` | Control completions across this Neovim session. File exclusions still apply.    |
 
@@ -73,7 +73,7 @@ Autopilot also asks before leaving a custom endpoint for another API and before 
 
 The provider list comes from your default provider and `models_by_filetype`. When several routes use the same provider, Autopilot keeps the active settings if possible, then prefers the current filetype, the global default, and finally the first matching filetype alphabetically. This includes its key callback and generation settings.
 
-The picker queries configured providers using curl and the existing key callback or [environment key](../README.md#choose-a-provider). It sends no buffer contents. Ollama lists installed local models. OpenAI, Groq, OpenRouter, Anthropic and Gemini use their model catalogs. Some catalogs include models that cannot generate chat completions. For custom endpoints or failed discovery, use `:Autopilot model MODEL` to enter a model ID for the active provider.
+The picker queries configured providers using curl and the existing key callback or [environment key](providers.md#choose-a-provider). It sends no buffer contents. Ollama lists installed local models. OpenAI, Groq, OpenRouter, Anthropic and Gemini use their model catalogs. Some catalogs include models that cannot generate chat completions. For custom endpoints or failed discovery, use `:Autopilot model MODEL` to enter a model ID for the active provider.
 
 ## Compare open buffers
 

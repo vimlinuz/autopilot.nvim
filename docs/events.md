@@ -72,7 +72,7 @@ For Lualine, replace the final line with a component in your existing section, s
 
 This demo renders Neovim frames captured with local Qwen2.5-Coder 1.5B and `stream = false` so you can see a full rotation. With streaming enabled, the first preview can arrive before the spinner completes a cycle.
 
-You can also animate six katakana characters together at the end of the current line. The [built-in spinner](../README.md#spinner) handles the timing and cleanup, so this version needs no event callbacks.
+You can also animate six katakana characters together at the end of the current line. The [built-in spinner](configuration.md#spinner) handles the timing and cleanup, so this version needs no event callbacks.
 
 Replace `spinner = false` in your existing `setup()` with the following option.
 

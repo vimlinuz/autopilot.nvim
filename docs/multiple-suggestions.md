@@ -35,4 +35,4 @@ Typing, moving the cursor, dismissing or accepting clears the alternatives. Word
 
 Ollama uses temperature `0.6` for additional suggestions unless you set `options.temperature`. Models can still repeat themselves. A duplicate or empty response restores the last suggestion without retrying automatically.
 
-See also [generation options](generation.md) and [keymaps](../README.md#keymaps).
+See also [generation options](generation.md) and [keymaps](keymaps.md#keymaps).

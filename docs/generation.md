@@ -1,8 +1,8 @@
 # Generation options
 
-[Back to settings](../README.md#configuration) · [Parameters](#parameters) · [Provider support](#provider-support) · [Sensitive files](#sensitive-files)
+[Back to settings](configuration.md#configuration) · [Parameters](#parameters) · [Provider support](#provider-support) · [Sensitive files](#sensitive-files)
 
-Use `options` to control how much text the model writes and how much its suggestions vary. The [context window](../README.md#context-window) controls how much text it reads.
+Use `options` to control how much text the model writes and how much its suggestions vary. The [context window](context.md#context-window) controls how much text it reads.
 
 ## Quick start
 
@@ -32,7 +32,7 @@ require("autopilot").setup({
 })
 ```
 
-Rust inherits temperature 0 and gets a longer completion budget. Markdown inherits `top_p = 0.9` and allows more variation. Python switches providers, so it receives only its own options. Configure the [OpenAI key](../README.md#choose-a-provider) before using that entry.
+Rust inherits temperature 0 and gets a longer completion budget. Markdown inherits `top_p = 0.9` and allows more variation. Python switches providers, so it receives only its own options. Configure the [OpenAI key](providers.md#choose-a-provider) before using that entry.
 
 A model name alone inherits all global options. A table using the same provider overrides individual keys. A filetype's `stop` list replaces the global list in full.
 
@@ -95,7 +95,7 @@ options = { stop = { "\n\n" } } -- Allow multiple lines until a blank line
 
 A suggestion that starts with a newline may appear empty with the first setting.
 
-**Automatic stops for FIM** apply to Ollama and [custom FIM](../README.md#custom-fim). When the character immediately after the cursor is `)`, `]` or `}`, Autopilot adds it to the request’s stop list unless it is already there. For example, with `stop = { "\n" }` and the cursor just before `)`, the server receives both `"\n"` and `")"`.
+**Automatic stops for FIM** apply to Ollama and [custom FIM](providers.md#custom-fim). When the character immediately after the cursor is `)`, `]` or `}`, Autopilot adds it to the request’s stop list unless it is already there. For example, with `stop = { "\n" }` and the cursor just before `)`, the server receives both `"\n"` and `")"`.
 
 This helps avoid repeating a closing bracket. A server that honors `stop` can also end a nested expression early if it generates the same bracket inside the suggestion. Chat requests use only your configured stops.
 
@@ -111,7 +111,7 @@ All routes accept `temperature`, `top_p` and `stop` in Lua. Autopilot translates
 | Gemini                            | `max_output_tokens`     | Yes     |
 | Custom OpenAI-compatible endpoint | `max_tokens`            | No      |
 
-**Defaults** for Ollama FIM and [custom FIM](../README.md#custom-fim) are temperature 0 and 64 output tokens. Use `num_predict` for Ollama and `max_tokens` for custom endpoints. Anthropic uses 256 output tokens. Other settings follow the model or provider defaults. Options apply to both streaming and non-streaming requests.
+**Defaults** for Ollama FIM and [custom FIM](providers.md#custom-fim) are temperature 0 and 64 output tokens. Use `num_predict` for Ollama and `max_tokens` for custom endpoints. Anthropic uses 256 output tokens. Other settings follow the model or provider defaults. Options apply to both streaming and non-streaming requests.
 
 Setup rejects unsupported keys and invalid values. Credentials, endpoints, model selection and file access rules cannot be changed through `options`.
 
@@ -129,4 +129,4 @@ allow_sensitive_files = {
 },
 ```
 
-For [all sensitive files](../README.md#use-ollama-for-all-sensitive-files), put `options` beside `ollama_model`. Filename overrides share those settings. Both forms inherit global options only when the default provider is Ollama. They take precedence over filetype settings. A shorter output limit does not reduce the sensitive context sent to the local model.
+For [all sensitive files](privacy.md#use-ollama-for-all-sensitive-files), put `options` beside `ollama_model`. Filename overrides share those settings. Both forms inherit global options only when the default provider is Ollama. They take precedence over filetype settings. A shorter output limit does not reduce the sensitive context sent to the local model.
