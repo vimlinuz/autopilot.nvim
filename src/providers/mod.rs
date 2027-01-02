@@ -3,7 +3,11 @@ mod gemini;
 mod ollama;
 mod openai;
 
-use crate::{Result, prompt::chat_prompt, request::Request};
+use crate::{
+    Result,
+    prompt::{chat_prompt, fim_prompt},
+    request::Request,
+};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 
@@ -13,6 +17,7 @@ pub enum Response {
     OllamaChat,
     Fim,
     OpenAi,
+    CustomFim,
     Anthropic,
     Gemini,
 }
@@ -27,6 +32,7 @@ impl Response {
             Self::Capabilities => "/capabilities",
             Self::OllamaChat => "/message/content",
             Self::Fim => "/response",
+            Self::CustomFim => "/choices/0/text",
             Self::OpenAi => "/choices/0/message/content",
             Self::Anthropic => "/content/0/text",
             Self::Gemini => "/candidates/0/content/parts/0/text",
@@ -91,7 +97,8 @@ pub fn prepare(input: &Value, modes: &HashMap<String, bool>) -> Result<Request> 
     }
     match input.get("mode").and_then(Value::as_str).unwrap_or("auto") {
         "chat" | "auto" => (),
-        "fim" => return Err("FIM requires Ollama"),
+        "fim" if provider == "custom" => (),
+        "fim" => return Err("FIM requires Ollama or a compatible custom endpoint"),
         _ => return Err("Unknown completion mode"),
     };
     let key = input["key"].as_str().unwrap_or_default();
@@ -99,7 +106,11 @@ pub fn prepare(input: &Value, modes: &HashMap<String, bool>) -> Result<Request> 
         return Err("Missing or invalid API key for selected provider");
     }
 
-    let prompt = chat_prompt(input, input["filetype"].as_str().unwrap_or_default());
+    let prompt = if input["mode"] == "fim" {
+        fim_prompt(input)
+    } else {
+        chat_prompt(input, input["filetype"].as_str().unwrap_or_default())
+    };
     let mut request = match provider {
         "anthropic" => anthropic::prepare(input, model, key, &prompt),
         "gemini" => gemini::prepare(input, model, key, &prompt)?,

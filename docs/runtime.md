@@ -54,12 +54,12 @@ Selections last until you reset them, call setup again or exit Neovim. Buffer ov
 
 Enter Insert mode to try a completion. These direct commands always create a buffer override, regardless of the picker default.
 
-| Command                                                        | Effect                                                                       |
-| -------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| `:Autopilot model MODEL`                                       | Keep the current provider and change its model.                              |
-| `:Autopilot mode auto\|chat\|fim`                              | Set a mode. Only Ollama supports forced FIM.                                 |
-| `:Autopilot reset buffer`                                      | Remove the buffer override and use the next applicable route.                |
-| `:Autopilot enable`, `:Autopilot disable`, `:Autopilot toggle` | Control completions across this Neovim session. File exclusions still apply. |
+| Command                                                        | Effect                                                                          |
+| -------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| `:Autopilot model MODEL`                                       | Keep the current provider and change its model.                                 |
+| `:Autopilot mode auto\|chat\|fim`                              | Force FIM on Ollama or a [compatible custom endpoint](../README.md#custom-fim). |
+| `:Autopilot reset buffer`                                      | Remove the buffer override and use the next applicable route.                   |
+| `:Autopilot enable`, `:Autopilot disable`, `:Autopilot toggle` | Control completions across this Neovim session. File exclusions still apply.    |
 
 The Ollama picker uses curl on Neovim's PATH to query `http://127.0.0.1:11434/api/tags` and presents names through Telescope or a built-in floating buffer. You can enter a model directly if curl is unavailable.
 
@@ -95,5 +95,7 @@ The command reads local state without switching buffers or contacting providers.
 ## Read the status
 
 Ollama auto mode shows the actual mode after a successful completion. FIM support stays unknown until the engine has seen capability metadata for that model. Forcing FIM does not check support. API providers use chat in auto mode.
+
+For `custom`, FIM support stays `Unknown` because Autopilot cannot detect whether the server uses the suffix. The mode command keeps the configured endpoint URL.
 
 Latency measures dispatch through the final response, including any capability lookup. It excludes debounce and throttle waits. The last result appears when the most recent successful request matches the current provider, model and configured mode. Rebuild the Rust engine along with updating Lua to see Ollama mode details.

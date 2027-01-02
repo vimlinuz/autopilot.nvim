@@ -370,17 +370,39 @@ require("autopilot").setup({
 })
 ```
 
+#### Custom FIM
+
+Use `mode = "fim"` if your server and model support filling a gap using both `prompt` and `suffix`. Check that the server honors `suffix` even if it exposes `/v1/completions`. Some servers silently ignore it.
+
+Update both the plugin and Rust binary. Set `AUTOPILOT_API_KEY` to the server's bearer token or use the callback above. For a local server that ignores authentication, use a placeholder such as `api_key = function() return "local" end` so you don't send another service's key.
+
+```lua
+require("autopilot").setup({
+  provider = "custom",
+  model = "qwen2.5-coder:7b", -- use the model ID served by your endpoint
+  mode = "fim",
+  endpoint = "http://127.0.0.1:8012/v1/completions",
+  options = { max_tokens = 64, temperature = 0 }, -- defaults for custom FIM
+})
+```
+
+For `fn hello(name: |)`, where `|` marks the cursor, Autopilot sends `"fn hello(name: "` as `prompt` and `")"` as `suffix`. The server should return only the missing text, for example `{"choices":[{"text":"&str"}]}`. Streaming uses the same `choices[0].text` field in each server-sent event. Set `stream = false` for JSON-only servers.
+
+Autopilot preserves an empty suffix at the end of the file. Use [generation options](docs/generation.md) to set any stop sequences. Custom endpoints receive the same buffer context as other providers, so use a server you trust.
+
+With `custom`, `auto` always uses chat. Autopilot sends requests to the exact URL you configure. Switching modes leaves that URL unchanged. If your server uses separate paths, configure the matching endpoint and mode together in `setup()` or a [filetype override](#choose-a-provider-by-filetype).
+
 [Back to top](#autopilotnvim)
 
 ## Choosing a completion mode
 
 All three settings show inline suggestions. Set `mode` in `setup()` or in a filetype override.
 
-| Mode                         | Providers | How it works                                                                                                                                                       |
-| ---------------------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `"chat"`                     | All       | Autopilot marks the cursor in the surrounding text and asks the model to return only the insertion. This works well for prose and models that follow instructions. |
-| `"auto"` (default)           | All       | Use FIM when local Ollama reports the `insert` capability. Otherwise use chat with the same provider and model.                                                    |
-| `"fim"` (fill-in-the-middle) | Ollama    | The model receives the text on each side of the cursor separately. Try this for code if chat suggestions repeat what you already typed.                            |
+| Mode                         | Providers                                             | How it works                                                                                                                                                       |
+| ---------------------------- | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `"chat"`                     | All                                                   | Autopilot marks the cursor in the surrounding text and asks the model to return only the insertion. This works well for prose and models that follow instructions. |
+| `"auto"` (default)           | All                                                   | Use FIM when local Ollama reports the `insert` capability. Otherwise use chat with the same provider and model.                                                    |
+| `"fim"` (fill-in-the-middle) | Ollama and [compatible custom endpoints](#custom-fim) | The model receives the text on each side of the cursor separately. Try this for code if chat suggestions repeat what you already typed.                            |
 
 In chat mode, Autopilot asks for a Markdown continuation in the surrounding style or includes the filetype in a code prompt. It strips a surrounding triple-backtick fence from code suggestions and preserves fences in Markdown.
 

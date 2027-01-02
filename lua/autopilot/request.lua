@@ -209,6 +209,7 @@ local function request(s)
 	if s.index and s.index > 1 and provider == "ollama" then
 		options = vim.tbl_extend("keep", options or {}, { temperature = 0.6 })
 	end
+	local may_use_fim = route.mode == "fim" or (provider == "ollama" and route.mode ~= "chat")
 	local ok, payload = pcall(vim.json.encode, {
 		id = s.id,
 		provider = provider,
@@ -221,7 +222,7 @@ local function request(s)
 		endpoint = provider == "custom" and route.endpoint or nil,
 		key = key,
 		chat = opts.chat,
-		fim_hint = provider == "ollama" and route.mode ~= "chat" and require("autopilot.fim")(s.buf, opts.fim) or nil,
+		fim_hint = may_use_fim and require("autopilot.fim")(s.buf, opts.fim) or nil,
 		prefix = before,
 		suffix = after,
 	})

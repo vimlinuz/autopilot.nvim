@@ -9,6 +9,7 @@ pub struct Stream {
     shown: String,
     data: String,
     pub received: bool,
+    received_text: bool,
 }
 
 impl Stream {
@@ -38,6 +39,12 @@ impl Stream {
         self.received = true;
         if !v["error"].is_null() || v["type"] == "error" {
             return Err("Provider stream failed");
+        }
+        if request.response == Response::CustomFim
+            && v.pointer(request.response.pointer())
+                .is_some_and(Value::is_string)
+        {
+            self.received_text = true;
         }
         let old = self.text.len();
         request.response.append(&v, &mut self.text);
@@ -95,7 +102,7 @@ impl Stream {
 
     pub fn finish(&self, request: &Request) -> Result<String> {
         let text = self.preview(request.markdown);
-        if text.trim().is_empty() && request.response != Response::Fim {
+        if text.trim().is_empty() && request.response != Response::Fim && !self.received_text {
             return Err("Missing or oversized completion");
         }
         Ok(text)

@@ -217,5 +217,27 @@ check("Sensitive file%s+Yes")
 check("Model%s+private")
 reject("Autopilot! models")
 reject("Autopilot model other")
+vim.api.nvim_buf_set_name(0, vim.fn.getcwd() .. "/demo.rs")
+ap.setup({
+	model = "default",
+	models_by_filetype = {
+		rust = {
+			provider = "custom",
+			endpoint = "http://127.0.0.1:8012/v1/completions",
+			model = "coder",
+			mode = "fim",
+			api_key = function()
+				return "test-secret"
+			end,
+		},
+	},
+})
+check("Provider%s+custom")
+check("Mode%s+fim")
+check("FIM support%s+Unknown")
+vim.cmd("Autopilot mode auto")
+check("Mode%s+chat %(auto%)")
+vim.cmd("Autopilot mode fim")
+check("Mode%s+fim")
 ap.stop()
 assert(vim.fn.exists(":Autopilot") == 0)

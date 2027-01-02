@@ -1,5 +1,11 @@
 use serde_json::Value;
 
+pub fn fim_prompt(input: &Value) -> String {
+    let hint = input["fim_hint"].as_str().unwrap_or_default();
+    let prefix = input["prefix"].as_str().unwrap_or_default();
+    format!("{hint}{prefix}")
+}
+
 pub fn chat_prompt(input: &Value, filetype: &str) -> String {
     let instruction = if filetype == "markdown" {
         "Continue the Markdown document at <cursor>. Match the surrounding language, style and formatting. Return only a short insertion, including any necessary leading space, without repeating context or adding commentary.".to_owned()

@@ -41,6 +41,8 @@ class Handler(BaseHTTPRequestHandler):
                         packet = {"response": chunk}
                     elif self.path.endswith("/messages"):
                         packet = {"delta": {"type": "text_delta", "text": chunk}}
+                    elif self.path.endswith("/v1/completions"):
+                        packet = {"choices": [{"text": chunk}]}
                     elif gemini:
                         parts = [{"thought": True, "text": "hidden"}, {"text": chunk}]
                         packet = {"candidates": [{"content": {"parts": parts}}]}
@@ -76,6 +78,8 @@ class Handler(BaseHTTPRequestHandler):
             result = {"message": message}
         elif self.path.endswith("/api/generate"):
             result = {"response": "" if model == "empty" else "&str"}
+        elif self.path.endswith("/v1/completions"):
+            result = {"choices": [{"text": "" if model == "empty" else "&str"}]}
         elif self.path.endswith("/messages"):
             result = {"content": [part]}
         elif self.path.endswith(":generateContent"):
@@ -328,6 +332,53 @@ os.execv('{shutil.which("curl")}', ['curl',*args])
         assert read() == {"id": seq, "partial": True, "text": "hello"}
         assert read() == {"id": seq, "partial": True, "text": "hello world"}
         assert read() == {"id": seq, "text": "hello world"}
+    endpoint = base + "/v1/completions"
+    send("custom", mode="fim", endpoint=endpoint, prefix="fn hello(name: ", suffix=")")
+    assert read()["text"] == "&str"
+    path, headers, body = requests[-1]
+    assert path.endswith("/v1/completions")
+    assert headers["Authorization"] == "Bearer synthetic"
+    assert body == {
+        "model": "demo",
+        "prompt": "fn hello(name: ",
+        "suffix": ")",
+        "max_tokens": 64,
+        "temperature": 0,
+    }
+    options = {"temperature": 0.3, "max_tokens": 32, "top_p": 0.9, "stop": ["\n"]}
+    send(
+        "custom",
+        "empty",
+        mode="fim",
+        endpoint=endpoint,
+        prefix="fn ",
+        suffix="",
+        fim_hint=hint,
+        options=options,
+    )
+    assert read()["text"] == ""
+    assert requests[-1][2] == {
+        "model": "empty",
+        "prompt": hint + "fn ",
+        "suffix": "",
+        **options,
+    }
+    send("custom", "live", mode="fim", endpoint=endpoint, stream=True)
+    assert read() == {"id": seq, "partial": True, "text": "hello"}
+    assert read() == {"id": seq, "partial": True, "text": "hello world"}
+    assert read() == {"id": seq, "text": "hello world"}
+    send("custom", mode="auto")
+    assert read()["text"] == "hello" and "messages" in requests[-1][2]
+    send("custom", mode="fim")
+    assert "error" in read()
+    send("custom", mode="fim", stream=True, model="live")
+    assert "error" in read()
+    count = len(requests)
+    send("custom", mode="fim", endpoint="http://example.org/v1/completions")
+    assert "endpoint" in read()["error"]
+    send("custom", mode="fim", key="")
+    assert "API key" in read()["error"]
+    assert len(requests) == count
     send("custom", "timeout", stream=True, endpoint=base + "/timeout")
     assert read()["partial"]
     assert read() == {"id": seq, "text": "hello"}

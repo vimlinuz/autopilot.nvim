@@ -107,7 +107,7 @@ All routes accept `temperature`, `top_p` and `stop` in Lua. Autopilot translates
 | Gemini                            | `max_output_tokens`     | Yes     |
 | Custom OpenAI-compatible endpoint | `max_tokens`            | No      |
 
-**Defaults** remain unchanged when you omit options. Ollama FIM uses temperature 0 and 64 output tokens. Anthropic uses 256 output tokens. Other settings follow the model or provider defaults. Options apply to both streaming and non-streaming requests.
+**Defaults** for Ollama FIM and [custom FIM](../README.md#custom-fim) are temperature 0 and 64 output tokens. Use `num_predict` for Ollama and `max_tokens` for custom endpoints. Only Ollama adds closing brackets to the stop list automatically. Anthropic uses 256 output tokens. Other settings follow the model or provider defaults. Options apply to both streaming and non-streaming requests.
 
 Setup rejects unsupported keys and invalid values. Credentials, endpoints, model selection and file access rules cannot be changed through `options`.
 

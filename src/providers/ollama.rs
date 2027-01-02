@@ -33,10 +33,8 @@ pub(super) fn prepare(
             .as_str()
             .filter(|s| !s.is_empty())
             .unwrap_or("\n");
-        let hint = input["fim_hint"].as_str().unwrap_or_default();
-        let prefix = input["prefix"].as_str().unwrap_or_default();
         let body = json!({
-            "model": model, "prompt": format!("{hint}{prefix}"),
+            "model": model, "prompt": super::fim_prompt(input),
             "suffix": suffix, "think": false,
             "options": {"temperature": 0, "num_predict": 64}
         });

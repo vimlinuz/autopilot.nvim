@@ -118,8 +118,7 @@ return function(opts, runtime, get_key, dismiss, status, types)
 		elseif action == "model" then
 			apply(vim.tbl_extend("force", route, { model = value }))
 		elseif action == "mode" then
-			assert(vim.tbl_contains(modes, value), "Expected auto, fim or chat")
-			assert(value ~= "fim" or route.provider == "ollama", "FIM requires Ollama")
+			require("autopilot.config").validate_mode(route.provider, value or "")
 			apply(vim.tbl_extend("force", route, { mode = value }))
 		else
 			error("Unknown Autopilot command")

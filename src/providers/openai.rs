@@ -23,8 +23,18 @@ pub(super) fn prepare(
             .ok_or("Set a custom HTTPS endpoint or HTTP loopback port")?,
         _ => return Err("Unknown provider"),
     };
-    let body = json!({"model":model,"messages":[{"role":"user","content":prompt}]});
-    let mut request = Request::new(input, url.into(), body, Response::OpenAi);
+    let (body, response) = if input["mode"] == "fim" {
+        let body = json!({
+            "model": model, "prompt": prompt,
+            "suffix": input["suffix"].as_str().unwrap_or_default(),
+            "max_tokens": 64, "temperature": 0
+        });
+        (body, Response::CustomFim)
+    } else {
+        let body = json!({"model":model,"messages":[{"role":"user","content":prompt}]});
+        (body, Response::OpenAi)
+    };
+    let mut request = Request::new(input, url.into(), body, response);
     request.headers.push(format!("Authorization: Bearer {key}"));
     Ok(request)
 }

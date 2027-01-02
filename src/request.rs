@@ -64,7 +64,10 @@ impl Request {
             _ => return Err("Provider rejected request. Check model and endpoint"),
         }
         let v: Value = serde_json::from_str(data).map_err(|_| "Invalid provider JSON")?;
-        if self.response == Response::Fim && v["response"] == "" {
+        if matches!(self.response, Response::Fim | Response::CustomFim)
+            && v.pointer(self.response.pointer())
+                .is_some_and(|text| text == "")
+        {
             return Ok(String::new());
         }
         v.pointer(self.response.pointer())

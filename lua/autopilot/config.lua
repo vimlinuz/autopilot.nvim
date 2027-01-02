@@ -25,6 +25,14 @@ local function get_key(route)
 	end
 end
 
+local function validate_mode(provider, mode)
+	assert(mode == nil or mode == "chat" or mode == "fim" or mode == "auto", "Expected mode 'chat', 'fim' or 'auto'")
+	assert(
+		mode ~= "fim" or provider == "ollama" or provider == "custom",
+		"FIM requires Ollama or a compatible custom endpoint"
+	)
+end
+
 local function validate_route(route)
 	assert(route.stream == nil or type(route.stream) == "boolean", "stream must be a boolean")
 	local size, ratio = route.context_window, route.context_ratio
@@ -36,11 +44,7 @@ local function validate_route(route)
 		ratio == nil or (type(ratio) == "number" and ratio >= 0 and ratio <= 1),
 		"context_ratio must be between 0 and 1"
 	)
-	assert(
-		route.mode == nil or route.mode == "chat" or route.mode == "fim" or route.mode == "auto",
-		"Expected mode 'chat', 'fim' or 'auto'"
-	)
-	assert(route.mode ~= "fim" or route.provider == "ollama", "FIM requires Ollama")
+	validate_mode(route.provider, route.mode)
 end
 
 local function resolve_config(config, warn)
@@ -182,4 +186,4 @@ local function resolve_config(config, warn)
 	return opts, file_policy, sensitive
 end
 
-return { resolve = resolve_config, get_key = get_key, keys = keys, scopes = scopes }
+return { validate_mode = validate_mode, resolve = resolve_config, get_key = get_key, keys = keys, scopes = scopes }
