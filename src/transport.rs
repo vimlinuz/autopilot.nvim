@@ -7,7 +7,7 @@ use std::{
 const UNAVAILABLE: &str = "Ollama unavailable. Start ollama serve and check the local model";
 
 // Curl config syntax requires quoting backslashes and double quotes.
-fn quote(value: &str) -> String {
+pub(crate) fn quote(value: &str) -> String {
     format!("\"{}\"", value.replace('\\', "\\\\").replace('"', "\\\""))
 }
 

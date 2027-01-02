@@ -26,7 +26,7 @@ impl Request {
     }
 }
 
-fn unfence(text: &str) -> &str {
+pub(crate) fn unfence(text: &str) -> &str {
     let trimmed = text.trim_start();
     let Some((opening, rest)) = trimmed.split_once('\n') else {
         return text;

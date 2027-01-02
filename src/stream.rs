@@ -49,6 +49,16 @@ impl Stream {
         };
         let old = self.text.len();
         request.response.append(&v, &mut self.text);
+        self.update(old, request.markdown, progress)
+    }
+
+    pub fn delta(&mut self, delta: &str, markdown: bool, progress: impl Fn(String)) -> Result<()> {
+        let old = self.text.len();
+        self.text.push_str(delta);
+        self.update(old, markdown, progress)
+    }
+
+    fn update(&mut self, old: usize, markdown: bool, progress: impl Fn(String)) -> Result<()> {
         if self.text.len() > 16384 || self.text.contains('\0') {
             return Err("Missing or oversized completion");
         }
@@ -57,7 +67,7 @@ impl Stream {
                 .last
                 .is_none_or(|t| t.elapsed() >= Duration::from_millis(50))
         {
-            let text = self.preview(request.markdown);
+            let text = self.preview(markdown);
             if !text.trim().is_empty() && self.shown != text {
                 self.shown.clone_from(&text);
                 progress(text);

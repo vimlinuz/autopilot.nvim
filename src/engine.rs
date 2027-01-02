@@ -38,6 +38,7 @@ pub fn run() {
         }
         let _ = stdin_tx.send(Event::Exit);
     });
+    let mut local = crate::opencode::Worker::default();
     let mut modes = HashMap::new();
     let mut active: Option<(u64, Child, Arc<Request>)> = None;
     let mut pending: Option<Value> = None;
@@ -97,6 +98,7 @@ pub fn run() {
             }
         };
         if let Some(cancel) = input["cancel"].as_u64() {
+            local.cancel(Some(cancel));
             if active.as_ref().is_some_and(|a| a.0 == cancel)
                 && let Some((_, child, _)) = active.take()
             {
@@ -111,6 +113,11 @@ pub fn run() {
         if let Some((_, child, _)) = active.take() {
             stop(child);
             pending = None;
+        }
+        local.cancel(None);
+        if input["provider"] == "opencode-local" {
+            local.submit(id, input);
+            continue;
         }
         match prepare(&input, &modes).and_then(|r| Ok((r.start()?, r))) {
             Ok((mut child, request)) => {

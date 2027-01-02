@@ -1,4 +1,5 @@
 mod engine;
+mod opencode;
 mod prompt;
 mod providers;
 mod request;
